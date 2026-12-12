@@ -1,13 +1,18 @@
 import 'server-only'
 import { supabase } from './supabase'
-import { findSheets, googleConfigured, keyProblem, robotEmail, sheetTabs, sheetValues } from './google'
+import { findSheets, googleConfigured, keyProblem, robotEmail, sheetsInFolder, sheetTabs, sheetValues, type DriveFile } from './google'
 import { monthFromName, parsePaymentRecordTab, parsePaymentTypeByDoctor, type ImportRow } from './sheet-parse'
 
-// The daily Google Sheets â†’ Supabase sync (runs from the 9am cron, or /api/sync).
+// The daily Google Sheets -> Supabase sync (runs from the 9am cron, or /api/sync).
 // Rule agreed with the owner: the app wins after import, so the sync only ADDS rows
 // it has never seen (matched on records.source_key). It never edits or deletes.
-//   â€¢ Cash Out â† "Smileage Payment Record - <MON> <YEAR>", from Nov 2026 onward
-//   â€¢ Cash In  â† "SMILEAGE <BRANCH> - Payment Type by Doctor - <MON> <YEAR>" (DP export)
+//   - Cash Out <- "Smileage Payment Record - <MON> <YEAR>", from Nov 2026 onward
+//   - Cash In  <- "SMILEAGE <BRANCH> - Payment Type by Doctor - <MON> <YEAR>" (DP export)
+// Files are found by walking the shared ADMIN / BOOKKEEPING folder, plus a Drive
+// search for anything shared with the robot directly.
+
+// ADMIN / BOOKKEEPING (owned by the business account, shared with the robot).
+const ROOT_FOLDER = process.env.GOOGLE_DRIVE_FOLDER_ID || '14Ka--2wfLoDvZpegv6mhHUyPmrsPXntC'
 
 export const CASH_OUT_FROM = '2026-11'
 
@@ -19,6 +24,8 @@ export type SyncReport = {
   found: number
   added: number
   byBranch: Record<string, { cash_in: number; cash_out: number }>
+  folderShared?: boolean
+  sheetsSeen?: number
   error?: string
 }
 
@@ -28,7 +35,14 @@ export async function runSync({ dryRun = false } = {}): Promise<SyncReport> {
 
   const rows: ImportRow[] = []
   try {
-    const payRecords = (await findSheets('Payment Record')).filter(f => {
+    const inFolder = await sheetsInFolder(ROOT_FOLDER)
+    report.folderShared = inFolder !== null
+    const all = new Map<string, DriveFile>()
+    for (const f of [...(inFolder ?? []), ...(await findSheets('Payment Record')), ...(await findSheets('Payment Type by Doctor'))]) all.set(f.id, f)
+    const sheets = [...all.values()]
+    report.sheetsSeen = sheets.length
+
+    const payRecords = sheets.filter(f => {
       const ym = monthFromName(f.name)
       return /smileage payment record/i.test(f.name) && !!ym && ym >= CASH_OUT_FROM
     })
@@ -47,7 +61,7 @@ export async function runSync({ dryRun = false } = {}): Promise<SyncReport> {
       }
     }
 
-    const dpFiles = (await findSheets('Payment Type by Doctor')).filter(f => !!monthFromName(f.name))
+    const dpFiles = sheets.filter(f => /payment type by doctor/i.test(f.name) && !!monthFromName(f.name))
     for (const f of dpFiles) {
       try {
         const tabs = await sheetTabs(f.id)

@@ -121,6 +121,44 @@ export async function findSheets(text: string): Promise<DriveFile[]> {
   return out
 }
 
+// Every Google Sheet inside a folder and its subfolders (walks the tree, so it
+// works the moment a folder is shared, without waiting for Drive's search index).
+// Returns null if the robot cannot open the folder at all (not shared yet).
+export async function sheetsInFolder(rootId: string, maxFolders = 400): Promise<DriveFile[] | null> {
+  try {
+    await gget(`https://www.googleapis.com/drive/v3/files/${rootId}?fields=id&supportsAllDrives=true`)
+  } catch {
+    return null
+  }
+  const out: DriveFile[] = []
+  const queue = [rootId]
+  let seen = 0
+  while (queue.length && seen < maxFolders) {
+    const folder = queue.shift()!
+    seen++
+    let pageToken = ''
+    do {
+      const body = await gget(
+        'https://www.googleapis.com/drive/v3/files?' +
+          new URLSearchParams({
+            q: `'${folder}' in parents and trashed = false`,
+            fields: 'nextPageToken, files(id, name, mimeType, modifiedTime)',
+            pageSize: '1000',
+            supportsAllDrives: 'true',
+            includeItemsFromAllDrives: 'true',
+            ...(pageToken ? { pageToken } : {}),
+          }),
+      )
+      for (const f of body.files ?? []) {
+        if (f.mimeType === 'application/vnd.google-apps.folder') queue.push(f.id)
+        else if (f.mimeType === 'application/vnd.google-apps.spreadsheet') out.push({ id: f.id, name: f.name, modifiedTime: f.modifiedTime })
+      }
+      pageToken = body.nextPageToken || ''
+    } while (pageToken)
+  }
+  return out
+}
+
 // Tab names of a spreadsheet.
 export async function sheetTabs(id: string): Promise<string[]> {
   const body = await gget(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=sheets.properties.title`)
