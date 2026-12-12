@@ -11,6 +11,20 @@ import { BRANCHES } from '@/lib/access'
 import type { Rec } from '@/lib/records'
 
 const sumOf = (rows: Rec[]) => rows.reduce((s, r) => s + Number(r.amount || 0), 0)
+// "2026-11-13" -> "2026-11"; rows without a date go in their own group at the end.
+const monthKey = (r: Rec) => (r.due_date || '').slice(0, 7) || 'none'
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const monthLabel = (k: string) => (k === 'none' ? 'No date' : `${MONTHS[Number(k.slice(5, 7)) - 1] ?? k.slice(5, 7)} ${k.slice(0, 4)}`)
+// Newest month first; each month's bills newest first (rows arrive already sorted).
+function byMonth(list: Rec[]) {
+  const keys = Array.from(new Set(list.map(monthKey))).sort((a, b) =>
+    a === 'none' ? 1 : b === 'none' ? -1 : b.localeCompare(a),
+  )
+  return keys.map(k => {
+    const rows = list.filter(r => monthKey(r) === k)
+    return { key: k, label: monthLabel(k), rows, total: sumOf(rows), unpaid: sumOf(rows.filter(isUnpaid)) }
+  })
+}
 const isUnpaid = (r: Rec) => ['unpaid', 'pending', 'overdue'].includes((r.status || '').toLowerCase())
 
 export const dynamic = 'force-dynamic'
@@ -118,7 +132,16 @@ export default async function CashOut() {
                   </tr>
                 </thead>
                 <tbody>
-                  {g.list.map(r => (
+                  {byMonth(g.list).map(mo => [
+                    <tr key={`${g.code}-${mo.key}`} style={{ background: 'var(--bg, #f4f1ea)' }}>
+                      <td colSpan={canEdit ? 6 : 5} style={{ fontWeight: 600 }}>
+                        📅 {mo.label}
+                        <span style={{ color: 'var(--ink-soft)', fontWeight: 400, marginLeft: 10 }}>
+                          {mo.rows.length} bills · {rm(mo.total)} out · {rm(mo.unpaid)} unpaid
+                        </span>
+                      </td>
+                    </tr>,
+                    ...mo.rows.map(r => (
                     <tr key={r.id}>
                       <td data-label="What">
                         {r.title}
@@ -141,7 +164,8 @@ export default async function CashOut() {
                         </td>
                       ) : null}
                     </tr>
-                  ))}
+                    )),
+                  ])}
                 </tbody>
               </table>
             </details>
