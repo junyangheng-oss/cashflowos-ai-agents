@@ -15,6 +15,7 @@ create table if not exists public.app_settings (
 );
 alter table public.app_settings enable row level security;   -- no policies = no public access
 revoke all on public.app_settings from anon, authenticated;
+grant select, insert, update on public.app_settings to service_role;
 
 insert into public.app_settings (key, value)
 values ('cron_token', replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''))

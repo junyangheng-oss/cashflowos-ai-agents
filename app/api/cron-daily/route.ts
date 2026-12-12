@@ -39,7 +39,7 @@ const same = (a: string, b: string) => {
 
 async function isAuthed(req: Request): Promise<boolean> {
   const got = req.headers.get('authorization') || ''
-  if (!got.startsWith('Bearer ') || got.length < 30) return false
+  if (!got.startsWith('Bearer ') || got.length < 15) return false
   const secret = process.env.CRON_SECRET?.trim()
   if (secret && same(got, `Bearer ${secret}`)) return true
   const dbToken = (await getSetting('cron_token'))?.trim()
@@ -72,11 +72,13 @@ export async function GET(req: Request) {
   }
 
   // ① The brief.
-  const { message, needsYes, rows } = await composeBrief({ today, test, synced })
+  const { message, plain, needsYes, rows } = await composeBrief({ today, test, synced })
   const owner = process.env.OWNER_CHAT_ID?.trim()
   const to = test ? (owner ? [owner] : []) : recipients()
-  const sends = await Promise.allSettled(to.map((id) => sendMessage(id, message)))
-  const sent = sends.filter((r) => r.status === 'fulfilled').length
+  // If Telegram rejects the full brief, retry once without the AI note.
+  const sendOne = async (id: string) => (await sendMessage(id, message)) || (await sendMessage(id, plain))
+  const sends = await Promise.allSettled(to.map(sendOne))
+  const sent = sends.filter((r) => r.status === 'fulfilled' && r.value === true).length
   if (!test && sent > 0) await setSetting('last_brief_date', myDate())
 
   // A test stops here: no robots, no proposals.

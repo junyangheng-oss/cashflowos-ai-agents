@@ -33,7 +33,16 @@ export function branchTable(rows: Rec[]): string {
   return `<pre>${esc(lines.join('\n'))}</pre>`
 }
 
-export type Brief = { message: string; needsYes: number; rows: Rec[] }
+// The AI note may contain stray < & or unsupported tags; Telegram rejects the whole
+// message on any of those. Escape everything, then allow back only simple <b>/<i>
+// pairs that are properly closed.
+function safeNote(s: string): string {
+  return esc(s.slice(0, 1500))
+    .replace(/&lt;(b|i)&gt;([^<>]*?)&lt;\/\1&gt;/g, '<$1>$2</$1>')
+}
+
+// message = full brief; plain = the same brief without the AI note (fallback).
+export type Brief = { message: string; plain: string; needsYes: number; rows: Rec[] }
 
 export async function composeBrief(opts: { today: string; test?: boolean; synced?: { added: number; error?: string } }): Promise<Brief> {
   const rows = await getRecords()
@@ -96,11 +105,12 @@ export async function composeBrief(opts: { today: string; test?: boolean; synced
     `<b>The river</b>\n${funnelLine}\n\n` +
     `<b>Needs you</b>\n${ask}${sync}`
 
+  const plain = message
   if (process.env.ANTHROPIC_API_KEY?.trim()) {
     const narrative = await chiefOfStaff(rows, opts.today)
-    if (narrative) message += `\n\n🐱 <b>Jarvis Oyen</b>\n${narrative}`
+    if (narrative) message += `\n\n🐱 <b>Jarvis Oyen</b>\n${safeNote(narrative)}`
   }
-  return { message, needsYes: proposed.length, rows }
+  return { message, plain, needsYes: proposed.length, rows }
 }
 
 // The optional warm narrative: bounded token cost, records treated as UNTRUSTED.
@@ -138,10 +148,12 @@ async function chiefOfStaff(rows: Rec[], today: string): Promise<string | null> 
 // ---- Small key/value store (public.app_settings, service-role only) ----
 export async function getSetting(key: string): Promise<string | null> {
   if (!supabaseConfigured) return null
-  const { data } = await supabase.from('app_settings').select('value').eq('key', key).maybeSingle()
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', key).maybeSingle()
+  if (error) console.error(`[CFO] app_settings read "${key}" failed:`, error.message)
   return (data?.value as string) ?? null
 }
 export async function setSetting(key: string, value: string): Promise<void> {
   if (!supabaseConfigured) return
-  await supabase.from('app_settings').upsert({ key, value, updated_at: new Date().toISOString() })
+  const { error } = await supabase.from('app_settings').upsert({ key, value, updated_at: new Date().toISOString() })
+  if (error) console.error(`[CFO] app_settings write "${key}" failed:`, error.message)
 }

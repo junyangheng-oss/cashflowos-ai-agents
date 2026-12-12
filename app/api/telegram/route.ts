@@ -253,8 +253,8 @@ async function handleMessage(msg: any): Promise<Response> {
     await sendMessage(chatId, '☀️ Making your brief…')
     after(async () => {
       try {
-        const { message } = await composeBrief({ today: todayISO() })
-        await sendMessage(chatId, message)
+        const { message, plain } = await composeBrief({ today: todayISO() })
+        if (!(await sendMessage(chatId, message))) await sendMessage(chatId, plain)
       } catch (e) {
         console.error('[CFO] /brief threw:', e)
         await sendMessage(chatId, '⚠️ The brief hit an error — it is logged.')
