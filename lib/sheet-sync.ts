@@ -81,12 +81,14 @@ export async function runSync({ dryRun = false } = {}): Promise<SyncReport> {
   report.found = unique.length
 
   // Which keys are already in the app?
+  // (load every imported key, page by page: an .in() filter breaks on names
+  // with commas, brackets or quotes)
   const existing = new Set<string>()
-  const keys = unique.map(r => r.source_key)
-  for (let i = 0; i < keys.length; i += 200) {
-    const { data, error } = await supabase.from('records').select('source_key').in('source_key', keys.slice(i, i + 200))
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from('records').select('source_key').not('source_key', 'is', null).order('id').range(from, from + 999)
     if (error) return { ...report, error: `Could not read records: ${error.message}` }
     for (const d of data ?? []) existing.add(d.source_key)
+    if (!data || data.length < 1000) break
   }
   const fresh = unique.filter(r => !existing.has(r.source_key))
   for (const r of fresh) {
