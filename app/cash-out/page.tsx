@@ -7,7 +7,11 @@ import Empty from '@/app/_components/Empty'
 import Stat from '@/app/_components/Stat'
 import RowEdit from '@/app/_components/RowEdit'
 import { requireTab, scopeRows } from '@/lib/auth'
-import { branchName } from '@/lib/access'
+import { BRANCHES } from '@/lib/access'
+import type { Rec } from '@/lib/records'
+
+const sumOf = (rows: Rec[]) => rows.reduce((s, r) => s + Number(r.amount || 0), 0)
+const isUnpaid = (r: Rec) => ['unpaid', 'pending', 'overdue'].includes((r.status || '').toLowerCase())
 
 export const dynamic = 'force-dynamic'
 
@@ -24,13 +28,27 @@ export default async function CashOut() {
     .filter(r => (r.due_date || '').slice(0, 7) === monthPrefix)
     .reduce((s, r) => s + Number(r.amount || 0), 0)
   // Bills not paid yet (the "chase" list), and inter-company totals (HQ ↔ clinics).
-  const unpaid = rows
-    .filter(r => ['unpaid', 'pending', 'overdue'].includes((r.status || '').toLowerCase()))
-    .reduce((s, r) => s + Number(r.amount || 0), 0)
+  const unpaid = sumOf(rows.filter(isUnpaid))
   const interco = rows.filter(r => r.meta?.intercompany).reduce((s, r) => s + Number(r.amount || 0), 0)
 
-  // Newest spend first (most recent due_date at the top).
+  // Newest spend first (most recent due_date at the top), then grouped by branch
+  // in the usual branch order. Branches with no bills are left out.
   const sorted = [...rows].sort((a, b) => (b.due_date || '').localeCompare(a.due_date || ''))
+  const groups = BRANCHES.map(b => {
+    const list = sorted.filter(r => (r.branch || 'HQ') === b.code)
+    const unpaidB = sumOf(list.filter(isUnpaid))
+    const totalB = sumOf(list)
+    return {
+      code: b.code,
+      name: b.name,
+      list,
+      total: totalB,
+      unpaid: unpaidB,
+      paid: totalB - unpaidB,
+      interco: sumOf(list.filter(r => r.meta?.intercompany)),
+    }
+  }).filter(g => g.list.length > 0)
+  const many = groups.length > 1
 
   return (
     <>
@@ -49,43 +67,86 @@ export default async function CashOut() {
       ) : rows.length === 0 ? (
         <Empty label="money-out" />
       ) : (
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th>What</th>
-              <th>Category</th>
-              <th>Status</th>
-              <th>Date</th>
-              <th>Amount</th>
-              {viewer.allBranches ? <th>Branch</th> : null}
-              {canEdit ? <th>Edit</th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.map(r => (
-              <tr key={r.id}>
-                <td data-label="What">
-                  {r.title}
-                  {r.meta?.auto_filed ? (
-                    <span className="pill filed" style={{ marginLeft: 8 }}>🤖 auto-filed</span>
-                  ) : null}
-                </td>
-                <td data-label="Category">{m(r, 'category')}</td>
-                <td data-label="Status">
-                  <span className={`pill ${r.status || '—'}`}>{r.status || '—'}</span>
-                </td>
-                <td data-label="Date">{r.due_date || '—'}</td>
-                <td data-label="Amount">{rm(r.amount)}</td>
-                {viewer.allBranches ? <td data-label="Branch">{branchName(r.branch || 'HQ')}</td> : null}
-                {canEdit ? (
-                  <td data-label="Edit">
-                    <RowEdit id={r.id} category="cash_out" status={r.status} branch={r.branch || 'HQ'} canMoveBranch={viewer.allBranches} />
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          {many ? (
+            <>
+              <h2 style={{ margin: '22px 0 10px', fontSize: 17 }}>By branch</h2>
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Branch</th>
+                    <th>Bills</th>
+                    <th>Total out</th>
+                    <th>Paid</th>
+                    <th>Unpaid</th>
+                    <th>Of which inter-company</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {groups.map(g => (
+                    <tr key={g.code}>
+                      <td data-label="Branch"><a href={`#branch-${g.code}`}>{g.name}</a></td>
+                      <td data-label="Bills">{g.list.length}</td>
+                      <td data-label="Total out"><b>{rm(g.total)}</b></td>
+                      <td data-label="Paid">{rm(g.paid)}</td>
+                      <td data-label="Unpaid">{rm(g.unpaid)}</td>
+                      <td data-label="Of which inter-company">{rm(g.interco)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          ) : null}
+
+          {groups.map(g => (
+            <details key={g.code} id={`branch-${g.code}`} open={!many} style={{ marginTop: 18 }}>
+              <summary style={{ cursor: 'pointer', padding: '10px 4px', fontSize: 16 }}>
+                <b>{g.name}</b>
+                <span style={{ color: 'var(--ink-soft)', fontSize: 14, marginLeft: 10 }}>
+                  {g.list.length} bills · {rm(g.total)} out · {rm(g.unpaid)} unpaid
+                </span>
+              </summary>
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>What</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th>Date</th>
+                    <th>Amount</th>
+                    {canEdit ? <th>Edit</th> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.list.map(r => (
+                    <tr key={r.id}>
+                      <td data-label="What">
+                        {r.title}
+                        {r.meta?.auto_filed ? (
+                          <span className="pill filed" style={{ marginLeft: 8 }}>🤖 auto-filed</span>
+                        ) : null}
+                        {r.meta?.intercompany ? (
+                          <span className="pill" style={{ marginLeft: 8 }}>inter-company</span>
+                        ) : null}
+                      </td>
+                      <td data-label="Category">{m(r, 'category')}</td>
+                      <td data-label="Status">
+                        <span className={`pill ${r.status || '—'}`}>{r.status || '—'}</span>
+                      </td>
+                      <td data-label="Date">{r.due_date || '—'}</td>
+                      <td data-label="Amount">{rm(r.amount)}</td>
+                      {canEdit ? (
+                        <td data-label="Edit">
+                          <RowEdit id={r.id} category="cash_out" status={r.status} branch={r.branch || 'HQ'} canMoveBranch={viewer.allBranches} />
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          ))}
+        </>
       )}
     </>
   )
