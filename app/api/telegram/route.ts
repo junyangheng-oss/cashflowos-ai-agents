@@ -18,6 +18,7 @@ import { BOT_ACTION_TOOLS, ACTION_TOOL_NAMES, runBotAction } from '@/lib/bot-act
 import { SCHEDULED } from '@/agents/registry'
 import { jarvisIdentity, jarvisName } from '@/jarvis/config'
 import { logRun } from '@/lib/runs'
+import { composeBrief } from '@/lib/brief'
 
 // 🔒 Don't edit — this keeps your robot safe.
 // The Telegram brain + hands. This ONE webhook does three jobs:
@@ -69,7 +70,8 @@ const HELP_CARD =
   `✅ <b>Tasks</b> — "what's due this week?"\n` +
   `📣 <b>Content</b> — "what's scheduled?"\n` +
   `🤝 <b>People</b> — "who do I follow up with?" · "draft a follow-up for Angela"\n` +
-  `🚨 <b>Triage</b> — "what needs my attention today?"\n\n` +
+  `🚨 <b>Triage</b> — "what needs my attention today?"\n` +
+  `☀️ <b>/brief</b> — today's morning brief, right now\n\n` +
   `I can also <b>DO</b> things — "log RM45 Grab", "add task chase supplier Friday", ` +
   `"add lead Angela 8000", "mark ABC invoice paid", "move Koochester to appointment".\n` +
   `Small stuff I just do (reply <code>/undo-&lt;id&gt;</code> to reverse). Money stuff I propose ` +
@@ -239,6 +241,25 @@ async function handleMessage(msg: any): Promise<Response> {
     }
     const res = await undoAction(Number(undoMatch[1]))
     await sendMessage(chatId, res.message)
+    return Response.json({ ok: true })
+  }
+
+  // /brief — the owner's on-demand copy of the 8am morning brief, sent only to this chat.
+  if (/^\/brief(@\w+)?$/i.test(text)) {
+    if (!isOwner(msg.from?.id)) {
+      await sendMessage(chatId, 'Only the owner can ask for the brief.')
+      return Response.json({ ok: true })
+    }
+    await sendMessage(chatId, '☀️ Making your brief…')
+    after(async () => {
+      try {
+        const { message } = await composeBrief({ today: todayISO() })
+        await sendMessage(chatId, message)
+      } catch (e) {
+        console.error('[CFO] /brief threw:', e)
+        await sendMessage(chatId, '⚠️ The brief hit an error — it is logged.')
+      }
+    })
     return Response.json({ ok: true })
   }
 
