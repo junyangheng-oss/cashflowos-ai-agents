@@ -6,14 +6,14 @@ import type { MetadataRoute } from 'next'
 // makes the installed app open full-screen, like a native app.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Smileage',
+    name: 'Smileage Dental',
     short_name: 'Smileage',
-    description: 'Smileage — smile at all ages.',
+    description: 'Smileage Dental — smile at all ages.',
     start_url: '/',
     scope: '/',
     display: 'standalone',
     background_color: '#FAF7F2',
-    theme_color: '#6F7D33',
+    theme_color: '#8CA787',
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
