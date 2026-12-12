@@ -5,7 +5,7 @@ import { runSync } from '@/lib/sheet-sync'
 //   GET /api/sync?dry=1    → count what WOULD be imported, change nothing
 // The response holds file names and counts only (no amounts or names).
 export const dynamic = 'force-dynamic'
-export const maxDuration = 60
+export const maxDuration = 300
 
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET?.trim()

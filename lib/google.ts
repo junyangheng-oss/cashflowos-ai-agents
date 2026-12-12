@@ -130,18 +130,18 @@ export async function sheetsInFolder(rootId: string, maxFolders = 400): Promise<
   } catch {
     return null
   }
+  const FOLDER = 'application/vnd.google-apps.folder'
+  const SHEET = 'application/vnd.google-apps.spreadsheet'
   const out: DriveFile[] = []
-  const queue = [rootId]
-  let seen = 0
-  while (queue.length && seen < maxFolders) {
-    const folder = queue.shift()!
-    seen++
+  const listFolder = async (folder: string): Promise<string[]> => {
+    const sub: string[] = []
     let pageToken = ''
     do {
       const body = await gget(
         'https://www.googleapis.com/drive/v3/files?' +
           new URLSearchParams({
-            q: `'${folder}' in parents and trashed = false`,
+            // only folders and sheets: skips the thousands of receipts/PDFs/photos
+            q: `'${folder}' in parents and trashed = false and (mimeType = '${FOLDER}' or mimeType = '${SHEET}')`,
             fields: 'nextPageToken, files(id, name, mimeType, modifiedTime)',
             pageSize: '1000',
             supportsAllDrives: 'true',
@@ -150,11 +150,24 @@ export async function sheetsInFolder(rootId: string, maxFolders = 400): Promise<
           }),
       )
       for (const f of body.files ?? []) {
-        if (f.mimeType === 'application/vnd.google-apps.folder') queue.push(f.id)
-        else if (f.mimeType === 'application/vnd.google-apps.spreadsheet') out.push({ id: f.id, name: f.name, modifiedTime: f.modifiedTime })
+        if (f.mimeType === FOLDER) sub.push(f.id)
+        else out.push({ id: f.id, name: f.name, modifiedTime: f.modifiedTime })
       }
       pageToken = body.nextPageToken || ''
     } while (pageToken)
+    return sub
+  }
+  // breadth-first, 10 folders at a time
+  let level = [rootId]
+  let seen = 0
+  while (level.length && seen < maxFolders) {
+    const next: string[] = []
+    for (let i = 0; i < level.length && seen < maxFolders; i += 10) {
+      const batch = level.slice(i, i + 10)
+      seen += batch.length
+      for (const sub of await Promise.all(batch.map(listFolder))) next.push(...sub)
+    }
+    level = next
   }
   return out
 }

@@ -21,7 +21,7 @@ import { runSync } from '@/lib/sheet-sync'
 // ?preview guard on this executing path — soft guards are for read-only previews only.
 
 export const dynamic = 'force-dynamic'
-export const maxDuration = 60
+export const maxDuration = 300
 
 // Who receives the brief: your team's numeric Telegram ids (comma-separated), or
 // OWNER_CHAT_ID as the solo fallback. None set = nobody (the brief just no-ops).
