@@ -17,3 +17,6 @@ next-env.d.ts
 *.tsbuildinfo
 .DS_Store
 .vercel
+
+# local data backups (never commit)
+backups/

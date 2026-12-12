@@ -28,8 +28,12 @@ export default async function Dashboard() {
   const funnel = getFunnel(rows)
 
   // ── The Money row ───────────────────────────────────────────────
+  // Group-wide views leave out inter-company bills (HQ ↔ clinics), which would
+  // count the same money twice. A single branch's view keeps them: they are a
+  // real cost to that branch.
+  const money = viewer.allBranches ? rows.filter(r => !r.meta?.intercompany) : rows
   const sum = (cat: string, statuses?: string[]) =>
-    rows
+    money
       .filter(r => r.category === cat && (!statuses || statuses.includes((r.status || '').toLowerCase())))
       .reduce((s, r) => s + Number(r.amount || 0), 0)
 
@@ -38,6 +42,8 @@ export default async function Dashboard() {
   const net = cashIn - cashOut
   // "Who owes me" = money-in that hasn't landed yet (waiting / overdue / unpaid).
   const owed = sum('cash_in', ['waiting', 'overdue', 'unpaid', 'pending'])
+  // Bills still to pay.
+  const toPay = sum('cash_out', ['unpaid', 'pending', 'overdue'])
 
   return (
     <>
@@ -57,6 +63,7 @@ export default async function Dashboard() {
         <Stat label="Cash Out" value={rm(cashOut)} />
         <Stat label="Net" value={rm(net)} />
         <Stat label="Who Owes Me" value={rm(owed)} />
+        <Stat label="Bills Unpaid" value={rm(toPay)} href="/cash-out" />
         {seesApprovals ? (
           <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href="/approvals" />
         ) : null}

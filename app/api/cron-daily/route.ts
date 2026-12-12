@@ -4,6 +4,7 @@ import { sendMessage } from '@/lib/telegram'
 import { getRecords, getFunnel, rm, todayISO, type Rec } from '@/lib/records'
 import { propose, proposeAndNotify, runAutopilot } from '@/lib/actions'
 import { SCHEDULED, type ProposalDraft } from '@/agents/registry'
+import { runSync } from '@/lib/sheet-sync'
 
 // 🔒 Don't edit — this keeps your robot safe.
 // THE ONE daily cron (Vercel Hobby allows 2; we ship 1, reserve the other).
@@ -45,12 +46,26 @@ export async function GET(req: Request) {
   if (!authed) return new Response('forbidden', { status: 401 })
 
   const today = todayISO()
+
+  // ⓪ Pull new rows from the Google Sheets first, so the brief uses today's data.
+  //    A sync failure never blocks the brief.
+  let synced: { added: number; error?: string } = { added: 0 }
+  try {
+    const r = await runSync()
+    synced = { added: r.added, error: r.error }
+  } catch (e) {
+    synced = { added: 0, error: (e as Error).message }
+  }
+
   const rows = await getRecords()
 
-  // ① THE MONEY ROW (mirrors the Dashboard).
+  // ① THE MONEY ROW (mirrors the Dashboard). Group-wide, so inter-company bills
+  //    (HQ ↔ clinics) are left out — otherwise the same money counts twice.
   const cashIn = sum(rows.filter((r) => r.category === 'cash_in'))
-  const cashOut = sum(rows.filter((r) => r.category === 'cash_out'))
+  const outRows = rows.filter((r) => r.category === 'cash_out' && !r.meta?.intercompany)
+  const cashOut = sum(outRows)
   const owed = sum(rows.filter((r) => r.category === 'cash_in' && !PAID.has((r.status || '').toLowerCase())))
+  const toPay = sum(outRows.filter((r) => (r.status || '').toLowerCase() === 'unpaid'))
 
   // ① THE FUNNEL (the whole-business river) — same aggregator the Dashboard uses.
   const f = getFunnel(rows)
@@ -65,7 +80,7 @@ export async function GET(req: Request) {
     proposed = (data ?? []) as any[]
   }
 
-  const brief = buildBrief(f, { cashIn, cashOut, owed }, proposed)
+  const brief = buildBrief(f, { cashIn, cashOut, owed, toPay }, proposed)
 
   // ② Optional Jarvis-Oyen narrative — a warm chief-of-staff paragraph. Only when a
   //    key is set; its absence NEVER blocks the mandated brief above.
@@ -129,6 +144,8 @@ export async function GET(req: Request) {
     recipients: to.length,
     needs_yes: proposed.length,
     proposals_created: created,
+    sheets_added: synced.added,
+    sheets_error: synced.error ?? null,
   })
 }
 
@@ -136,7 +153,7 @@ export async function GET(req: Request) {
 // deterministic, and always available (no API key required).
 function buildBrief(
   f: ReturnType<typeof getFunnel>,
-  money: { cashIn: number; cashOut: number; owed: number },
+  money: { cashIn: number; cashOut: number; owed: number; toPay: number },
   proposed: { agent_key: string; payload: any }[],
 ): string {
   const p = (i: number) => (f.pct[i] != null ? `${f.pct[i]}%` : '—')
@@ -150,7 +167,7 @@ function buildBrief(
   const net = money.cashIn - money.cashOut
   const moneyLine =
     `In <b>${rm(money.cashIn)}</b> · Out <b>${rm(money.cashOut)}</b> · ` +
-    `Net <b>${rm(net)}</b> · Owed to you <b>${rm(money.owed)}</b>`
+    `Net <b>${rm(net)}</b> · Owed to you <b>${rm(money.owed)}</b> · Bills unpaid <b>${rm(money.toPay)}</b>`
 
   let ask = `🙋 <b>${proposed.length}</b> waiting on your YES.`
   if (proposed.length) {

@@ -27,12 +27,13 @@ export async function proxy(req: NextRequest) {
 //   • /login, /signup, /forgot, /reset, /api/auth/* — you can't log in through a locked door
 //   • /api/telegram           — Telegram's webhook (has its own secret-header guard)
 //   • /api/cron-daily         — the daily cron (has its own fail-closed Bearer guard)
+//   • /api/sync               — Google Sheets sync (same fail-closed Bearer guard)
 //   • /manifest.webmanifest   — the REAL PWA manifest (app/manifest.ts serves HERE);
 //     /manifest.json          — belt-and-braces extra so install never silently breaks
 //   • /icons/*, /favicon.ico, /_next/* — static assets the install/render needs
 // A single missed exclusion here = a locked webhook, so keep this list exact.
 export const config = {
   matcher: [
-    '/((?!login|signup|forgot|reset|api/auth|api/telegram|api/cron-daily|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico).*)',
+    '/((?!login|signup|forgot|reset|api/auth|api/telegram|api/cron-daily|api/sync|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico).*)',
   ],
 }

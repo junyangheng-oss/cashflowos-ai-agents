@@ -13,7 +13,8 @@ export type Rec = {
   notes: string | null
   meta: Record<string, any>
   created_at: string
-  branch?: string | null   // 'HQ' | 'CHERAS' | 'ECO' | 'SUTERA' | 'PENANG' (see lib/access.ts)
+  branch?: string | null   // 'HQ' | 'CHERAS' | 'ECO' | 'SUTERA' | 'PENANG' | 'KL' (see lib/access.ts)
+  source_key?: string | null // set on rows imported from Google Sheets (lib/sheet-sync.ts)
 }
 
 // The 7 categories that make up a complete generic business. Each tab owns one

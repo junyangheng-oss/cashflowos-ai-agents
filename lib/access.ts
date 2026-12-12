@@ -8,6 +8,7 @@ export const BRANCHES = [
   { code: 'ECO', name: 'Eco Botanic' },
   { code: 'SUTERA', name: 'Sutera' },
   { code: 'PENANG', name: 'Penang' },
+  { code: 'KL', name: 'KL (Taman Danau Desa)' },
 ] as const
 export type BranchCode = (typeof BRANCHES)[number]['code']
 export const BRANCH_CODES = BRANCHES.map(b => b.code) as string[]

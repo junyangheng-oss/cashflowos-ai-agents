@@ -10,7 +10,7 @@ import { BRANCHES } from '@/lib/access'
 
 export const STATUS_OPTIONS: Record<string, string[]> = {
   cash_in: ['waiting', 'paid', 'overdue', 'unpaid', 'pending'],
-  cash_out: ['filed', 'paid', 'pending'],
+  cash_out: ['unpaid', 'paid', 'filed', 'pending'],
   lead: ['new', 'contacted', 'appointment', 'closed', 'nurture'],
   customer: ['active', 'inactive'],
   content: ['draft', 'scheduled', 'posted'],

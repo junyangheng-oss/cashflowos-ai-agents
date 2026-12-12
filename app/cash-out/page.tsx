@@ -23,8 +23,11 @@ export default async function CashOut() {
   const thisMonth = rows
     .filter(r => (r.due_date || '').slice(0, 7) === monthPrefix)
     .reduce((s, r) => s + Number(r.amount || 0), 0)
-  // How many the robot filed for you without asking (the autopilot count).
-  const autoFiled = rows.filter(r => r.meta?.auto_filed).length
+  // Bills not paid yet (the "chase" list), and inter-company totals (HQ ↔ clinics).
+  const unpaid = rows
+    .filter(r => ['unpaid', 'pending', 'overdue'].includes((r.status || '').toLowerCase()))
+    .reduce((s, r) => s + Number(r.amount || 0), 0)
+  const interco = rows.filter(r => r.meta?.intercompany).reduce((s, r) => s + Number(r.amount || 0), 0)
 
   // Newest spend first (most recent due_date at the top).
   const sorted = [...rows].sort((a, b) => (b.due_date || '').localeCompare(a.due_date || ''))
@@ -37,7 +40,8 @@ export default async function CashOut() {
       <div className="grid">
         <Stat label="Total out" value={rm(total)} />
         <Stat label="This month" value={rm(thisMonth)} />
-        <Stat label="🤖 Auto-filed" value={autoFiled} />
+        <Stat label="Unpaid bills" value={rm(unpaid)} yes={unpaid > 0} />
+        <Stat label="Of which inter-company" value={rm(interco)} />
       </div>
 
       {all.length === 0 ? (
