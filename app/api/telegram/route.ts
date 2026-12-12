@@ -345,6 +345,7 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     // This is CONTEXT ONLY. The rules below are absolute and come after it on
     // purpose, so nothing in the business profile can widen what Jarvis may do.
     jarvisIdentity() +
+    `TODAY: ${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur', weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit' })} (Malaysia time). Resolve relative dates ("Friday", "tomorrow", "next week") from this and pass them to tools as YYYY-MM-DD.\n` +
     `You have READ tools (cash, funnel/pipeline, leads, invoices/owed, tasks, content, follow-ups, ` +
     `triage) and ACTION tools that DO things. Chain tools when useful (e.g. who_to_followup → ` +
     `draft_followup; or find an invoice → mark_invoice_paid). Keep replies short. Telegram formatting: ` +
