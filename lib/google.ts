@@ -22,6 +22,22 @@ function loadKey(): Key | null {
 }
 
 export const googleConfigured = () => loadKey() !== null
+
+// Why the key failed to load, without revealing any of it (length + shape only).
+export function keyProblem(): string {
+  const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON
+  if (raw === undefined) return 'GOOGLE_SERVICE_ACCOUNT_JSON is not set'
+  const t = raw.trim()
+  if (!t) return 'GOOGLE_SERVICE_ACCOUNT_JSON is empty'
+  const shape = `${t.length} chars, starts with ${t.startsWith('{') ? '{' : 'a non-{ character'}, ends with ${t.endsWith('}') ? '}' : 'a non-} character'}`
+  try {
+    const k = JSON.parse(t.startsWith('{') ? t : Buffer.from(t, 'base64').toString('utf8'))
+    if (!k.client_email || !k.private_key) return `GOOGLE_SERVICE_ACCOUNT_JSON is JSON but has no client_email/private_key (${shape})`
+    return ''
+  } catch {
+    return `GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON (${shape})`
+  }
+}
 export const robotEmail = () => loadKey()?.client_email ?? null
 
 let cached: { token: string; exp: number } | null = null

@@ -1,13 +1,13 @@
 import 'server-only'
 import { supabase } from './supabase'
-import { findSheets, googleConfigured, robotEmail, sheetTabs, sheetValues } from './google'
+import { findSheets, googleConfigured, keyProblem, robotEmail, sheetTabs, sheetValues } from './google'
 import { monthFromName, parsePaymentRecordTab, parsePaymentTypeByDoctor, type ImportRow } from './sheet-parse'
 
-// The daily Google Sheets → Supabase sync (runs from the 9am cron, or /api/sync).
+// The daily Google Sheets â†’ Supabase sync (runs from the 9am cron, or /api/sync).
 // Rule agreed with the owner: the app wins after import, so the sync only ADDS rows
 // it has never seen (matched on records.source_key). It never edits or deletes.
-//   • Cash Out ← "Smileage Payment Record - <MON> <YEAR>", from Nov 2026 onward
-//   • Cash In  ← "SMILEAGE <BRANCH> - Payment Type by Doctor - <MON> <YEAR>" (DP export)
+//   â€¢ Cash Out â† "Smileage Payment Record - <MON> <YEAR>", from Nov 2026 onward
+//   â€¢ Cash In  â† "SMILEAGE <BRANCH> - Payment Type by Doctor - <MON> <YEAR>" (DP export)
 
 export const CASH_OUT_FROM = '2026-11'
 
@@ -24,7 +24,7 @@ export type SyncReport = {
 
 export async function runSync({ dryRun = false } = {}): Promise<SyncReport> {
   const report: SyncReport = { ok: false, dryRun, robot: robotEmail(), files: [], found: 0, added: 0, byBranch: {} }
-  if (!googleConfigured()) return { ...report, error: 'GOOGLE_SERVICE_ACCOUNT_JSON is not set' }
+  if (!googleConfigured()) return { ...report, error: keyProblem() || 'Google key not loaded' }
 
   const rows: ImportRow[] = []
   try {
