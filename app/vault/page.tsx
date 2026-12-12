@@ -1,5 +1,7 @@
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import Empty from '@/app/_components/Empty'
+import { requireTab } from '@/lib/auth'
+import type { Viewer } from '@/lib/access'
 
 // 🔒 Don't edit — this keeps your robot safe.
 // The Vault reads private files and hands the browser SHORT-LIVED signed URLs,
@@ -36,7 +38,7 @@ function prettySize(n: number | null): string {
 // Read the filed files and mint a short-lived signed URL for each. Every step is
 // guarded: an unconfigured Supabase, a read error, or a bad signed-URL call all
 // degrade to a calm state — never a hang, never a 500.
-async function getVaultCards(): Promise<{ cards: VaultCard[]; error: string | null }> {
+async function getVaultCards(viewer: Viewer): Promise<{ cards: VaultCard[]; error: string | null }> {
   if (!supabaseConfigured) return { cards: [], error: null }
 
   const { data, error } = await supabase
@@ -49,7 +51,17 @@ async function getVaultCards(): Promise<{ cards: VaultCard[]; error: string | nu
     return { cards: [], error: error.message }
   }
 
-  const rows = (data ?? []) as VaultRow[]
+  let rows = (data ?? []) as VaultRow[]
+
+  // Branch scoping: a file belongs to its linked record's branch (unlinked = HQ).
+  if (!viewer.allBranches) {
+    const ids = rows.map(r => r.record_id).filter((x): x is number => x != null)
+    const { data: recs } = ids.length
+      ? await supabase.from('records').select('id, branch').in('id', ids)
+      : { data: [] as { id: number; branch: string }[] }
+    const branchOf = new Map((recs ?? []).map(r => [r.id, r.branch || 'HQ']))
+    rows = rows.filter(r => (r.record_id != null ? branchOf.get(r.record_id) ?? 'HQ' : 'HQ') === viewer.branch)
+  }
 
   // Mint every signed URL in parallel (createSignedUrl is server-side only).
   const cards = await Promise.all(
@@ -76,7 +88,8 @@ async function getVaultCards(): Promise<{ cards: VaultCard[]; error: string | nu
 }
 
 export default async function Vault() {
-  const { cards, error } = await getVaultCards()
+  const { viewer } = await requireTab('vault')
+  const { cards, error } = await getVaultCards(viewer)
 
   return (
     <>

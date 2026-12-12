@@ -11,10 +11,12 @@ export default function MoreSheet({
   tabs,
   open,
   onClose,
+  userLine,
 }: {
   tabs: MoreTab[]
   open: boolean
   onClose: () => void
+  userLine?: string
 }) {
   const path = usePathname()
   if (!open) return null
@@ -42,6 +44,10 @@ export default function MoreSheet({
             </Link>
           ))}
         </div>
+        {userLine ? <p className="ms-user">Logged in as {userLine}</p> : null}
+        <form action="/api/auth/logout" method="post">
+          <button type="submit" className="ms-close">Log out</button>
+        </form>
         <button type="button" className="ms-close" onClick={onClose}>Close</button>
       </div>
     </div>

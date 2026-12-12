@@ -4,6 +4,9 @@
 import { getRecords, todayISO } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
 import Stat from '@/app/_components/Stat'
+import RowEdit from '@/app/_components/RowEdit'
+import { requireTab, scopeRows } from '@/lib/auth'
+import { branchName } from '@/lib/access'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,7 +14,9 @@ export const dynamic = 'force-dynamic'
 // flagged as overdue (red). Sorted soonest-due first; undated tasks sink last.
 export default async function Tasks() {
   const today = todayISO()
-  const all = await getRecords()
+  const { viewer, level } = await requireTab('tasks')
+  const canEdit = level === 'edit'
+  const all = scopeRows(viewer, await getRecords())
   const rows = all
     .filter(r => r.category === 'task')
     .sort((a, b) => ((a.due_date ?? '9999') < (b.due_date ?? '9999') ? -1 : 1))
@@ -43,6 +48,8 @@ export default async function Tasks() {
               <th>Task</th>
               <th>Due</th>
               <th>Status</th>
+              {viewer.allBranches ? <th>Branch</th> : null}
+              {canEdit ? <th>Edit</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -60,6 +67,12 @@ export default async function Tasks() {
                       {od ? 'overdue' : r.status || '—'}
                     </span>
                   </td>
+                  {viewer.allBranches ? <td data-label="Branch">{branchName(r.branch || 'HQ')}</td> : null}
+                  {canEdit ? (
+                    <td data-label="Edit">
+                      <RowEdit id={r.id} category="task" status={r.status} branch={r.branch || 'HQ'} canMoveBranch={viewer.allBranches} />
+                    </td>
+                  ) : null}
                 </tr>
               )
             })}

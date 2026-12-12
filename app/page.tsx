@@ -2,6 +2,8 @@ import { getRecords, getFunnel, rm } from '@/lib/records'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import FunnelBar from '@/app/_components/FunnelBar'
 import Stat from '@/app/_components/Stat'
+import { requireTab, scopeRows } from '@/lib/auth'
+import { branchName, levelOf } from '@/lib/access'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +20,11 @@ async function proposedCount(): Promise<number> {
 }
 
 export default async function Dashboard() {
-  const [rows, waiting] = await Promise.all([getRecords(), proposedCount()])
+  const { viewer } = await requireTab('dashboard')
+  const seesApprovals = levelOf(viewer.perms, 'approvals') !== 'hidden'
+  const [all, waiting] = await Promise.all([getRecords(), seesApprovals ? proposedCount() : Promise.resolve(0)])
+  // Branch-scoped roles see their own branch's numbers only.
+  const rows = scopeRows(viewer, all)
   const funnel = getFunnel(rows)
 
   // ── The Money row ───────────────────────────────────────────────
@@ -36,7 +42,10 @@ export default async function Dashboard() {
   return (
     <>
       <h1 className="ph">Dashboard</h1>
-      <p className="cap">The river, the money, and what needs your YES.</p>
+      <p className="cap">
+        The river, the money, and what needs your YES
+        {viewer.allBranches ? ' · all branches' : ` · ${branchName(viewer.branch)} branch`}.
+      </p>
 
       {/* Row 1 — the funnel (whole-business river) */}
       <FunnelBar funnel={funnel} />
@@ -48,7 +57,9 @@ export default async function Dashboard() {
         <Stat label="Cash Out" value={rm(cashOut)} />
         <Stat label="Net" value={rm(net)} />
         <Stat label="Who Owes Me" value={rm(owed)} />
-        <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href="/approvals" />
+        {seesApprovals ? (
+          <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href="/approvals" />
+        ) : null}
       </div>
     </>
   )

@@ -13,6 +13,15 @@ import { revalidatePath } from 'next/cache'
 import { claim, executeClaimed, summarizeResult } from '@/lib/actions'
 import { editMessageReplyMarkup, sendMessage } from '@/lib/telegram'
 import { logRun } from '@/lib/runs'
+import { getViewer } from '@/lib/auth'
+import { levelOf } from '@/lib/access'
+
+// Only logged-in staff whose role has "Can approve" (and can open Approvals).
+async function mayDecide(): Promise<boolean> {
+  const v = await getViewer()
+  return !!v && v.canApprove && levelOf(v.perms, 'approvals') !== 'hidden'
+}
+const NOT_ALLOWED = { ok: false, message: "Your role can't approve or reject." }
 
 // In-app decisions are made by the owner. Stamp their chat id if we know it.
 const approverId = () => (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_CHAT_ID) : null)
@@ -20,6 +29,7 @@ const approverId = () => (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_C
 const plain = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
 
 export async function approveAction(id: number): Promise<{ ok: boolean; message: string }> {
+  if (!(await mayDecide())) return NOT_ALLOWED
   const claimed = await claim(id, approverId(), 'executing')
   if (!claimed) {
     revalidatePath('/approvals')
@@ -45,6 +55,7 @@ export async function approveAction(id: number): Promise<{ ok: boolean; message:
 }
 
 export async function rejectAction(id: number): Promise<{ ok: boolean; message: string }> {
+  if (!(await mayDecide())) return NOT_ALLOWED
   const claimed = await claim(id, approverId(), 'rejected')
   if (!claimed) {
     revalidatePath('/approvals')

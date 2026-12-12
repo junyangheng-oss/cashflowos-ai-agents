@@ -4,6 +4,9 @@
 import { getRecords, m } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
 import Stat from '@/app/_components/Stat'
+import RowEdit from '@/app/_components/RowEdit'
+import { requireTab, scopeRows } from '@/lib/auth'
+import { branchName } from '@/lib/access'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,7 +14,9 @@ export const dynamic = 'force-dynamic'
 // all live here — the kind is in `meta.format`, the channel in `meta.platform`.
 // A content item moves draft → scheduled → posted (its `status`).
 export default async function Content() {
-  const all = await getRecords()
+  const { viewer, level } = await requireTab('content')
+  const canEdit = level === 'edit'
+  const all = scopeRows(viewer, await getRecords())
   const rows = all
     .filter(r => r.category === 'content')
     // Soonest date first; undated rows sink to the bottom.
@@ -42,6 +47,8 @@ export default async function Content() {
               <th>Status</th>
               <th>Date</th>
               <th>Views</th>
+              {viewer.allBranches ? <th>Branch</th> : null}
+              {canEdit ? <th>Edit</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -59,6 +66,12 @@ export default async function Content() {
                   <td data-label="Views">
                     {r.meta?.views != null ? Number(r.meta.views).toLocaleString('en-MY') : '—'}
                   </td>
+                  {viewer.allBranches ? <td data-label="Branch">{branchName(r.branch || 'HQ')}</td> : null}
+                  {canEdit ? (
+                    <td data-label="Edit">
+                      <RowEdit id={r.id} category="content" status={r.status} branch={r.branch || 'HQ'} canMoveBranch={viewer.allBranches} />
+                    </td>
+                  ) : null}
                 </tr>
               )
             })}

@@ -1,5 +1,8 @@
 import { getRecords, m, rm, type Rec } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
+import RowEdit from '@/app/_components/RowEdit'
+import { requireTab, scopeRows } from '@/lib/auth'
+import { branchName } from '@/lib/access'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,7 +18,9 @@ function owes(r: Rec): number {
 }
 
 export default async function Customers() {
-  const rows = await getRecords()
+  const { viewer, level } = await requireTab('customers')
+  const canEdit = level === 'edit'
+  const rows = scopeRows(viewer, await getRecords())
   const customers = rows.filter(r => r.category === 'customer')
 
   // Sort the ones who owe money to the top — that's what needs a nudge.
@@ -36,6 +41,8 @@ export default async function Customers() {
               <th>Owes</th>
               <th>Last touch</th>
               <th>Next action</th>
+              {viewer.allBranches ? <th>Branch</th> : null}
+              {canEdit ? <th>Edit</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -53,6 +60,12 @@ export default async function Customers() {
                   </td>
                   <td data-label="Last touch">{m(r, 'last_touch')}</td>
                   <td data-label="Next action">{m(r, 'next')}</td>
+                  {viewer.allBranches ? <td data-label="Branch">{branchName(r.branch || 'HQ')}</td> : null}
+                  {canEdit ? (
+                    <td data-label="Edit">
+                      <RowEdit id={r.id} category="customer" status={r.status} branch={r.branch || 'HQ'} canMoveBranch={viewer.allBranches} />
+                    </td>
+                  ) : null}
                 </tr>
               )
             })}

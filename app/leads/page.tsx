@@ -1,5 +1,8 @@
 import { getRecords, m, rm, type Rec } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
+import RowEdit from '@/app/_components/RowEdit'
+import { requireTab, scopeRows } from '@/lib/auth'
+import { branchName } from '@/lib/access'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,7 +32,9 @@ function nextFollowUp(r: Rec): string {
 }
 
 export default async function Leads() {
-  const rows = await getRecords()
+  const { viewer, level } = await requireTab('leads')
+  const canEdit = level === 'edit'
+  const rows = scopeRows(viewer, await getRecords())
   const leads = rows.filter(r => r.category === 'lead')
 
   return (
@@ -56,6 +61,10 @@ export default async function Leads() {
                       <p className="t">{r.title}</p>
                       <p className="s">Potential: {rm(potential(r))}</p>
                       <p className="s">Next: {nextFollowUp(r)}</p>
+                      {viewer.allBranches ? <p className="s">Branch: {branchName(r.branch || 'HQ')}</p> : null}
+                      {canEdit ? (
+                        <RowEdit id={r.id} category="lead" status={r.status} branch={r.branch || 'HQ'} canMoveBranch={viewer.allBranches} />
+                      ) : null}
                     </div>
                   ))
                 )}

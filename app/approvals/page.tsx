@@ -2,6 +2,7 @@ import { supabase, supabaseConfigured } from '@/lib/supabase'
 import { rm } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
 import ApproveButtons from '@/app/_components/ApproveButtons'
+import { requireTab } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -99,6 +100,7 @@ async function getHistory(): Promise<HistItem[]> {
 }
 
 export default async function Approvals() {
+  const { viewer } = await requireTab('approvals')
   const [pending, history] = await Promise.all([getPending(), getHistory()])
   const live = pending.filter(p => !p.expired)
 
@@ -129,10 +131,12 @@ export default async function Approvals() {
             </p>
             {p.expired ? (
               <p className="ac-lastrun">This one timed out — it can no longer be approved. Ask the robot to propose again.</p>
-            ) : (
+            ) : viewer.canApprove ? (
               <div style={{ marginTop: 12 }}>
                 <ApproveButtons id={p.id} />
               </div>
+            ) : (
+              <p className="ac-lastrun">Waiting for a Super Admin or Manager to decide.</p>
             )}
           </div>
         ))

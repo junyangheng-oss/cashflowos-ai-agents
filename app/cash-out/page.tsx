@@ -5,11 +5,16 @@
 import { getRecords, rm, m, todayISO } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
 import Stat from '@/app/_components/Stat'
+import RowEdit from '@/app/_components/RowEdit'
+import { requireTab, scopeRows } from '@/lib/auth'
+import { branchName } from '@/lib/access'
 
 export const dynamic = 'force-dynamic'
 
 export default async function CashOut() {
-  const all = await getRecords()
+  const { viewer, level } = await requireTab('cash_out')
+  const canEdit = level === 'edit'
+  const all = scopeRows(viewer, await getRecords())
   const rows = all.filter(r => r.category === 'cash_out')
 
   const total = rows.reduce((s, r) => s + Number(r.amount || 0), 0)
@@ -48,6 +53,8 @@ export default async function CashOut() {
               <th>Status</th>
               <th>Date</th>
               <th>Amount</th>
+              {viewer.allBranches ? <th>Branch</th> : null}
+              {canEdit ? <th>Edit</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -65,6 +72,12 @@ export default async function CashOut() {
                 </td>
                 <td data-label="Date">{r.due_date || '—'}</td>
                 <td data-label="Amount">{rm(r.amount)}</td>
+                {viewer.allBranches ? <td data-label="Branch">{branchName(r.branch || 'HQ')}</td> : null}
+                {canEdit ? (
+                  <td data-label="Edit">
+                    <RowEdit id={r.id} category="cash_out" status={r.status} branch={r.branch || 'HQ'} canMoveBranch={viewer.allBranches} />
+                  </td>
+                ) : null}
               </tr>
             ))}
           </tbody>

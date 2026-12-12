@@ -13,6 +13,7 @@ export type Rec = {
   notes: string | null
   meta: Record<string, any>
   created_at: string
+  branch?: string | null   // 'HQ' | 'CHERAS' | 'ECO' | 'SUTERA' | 'PENANG' (see lib/access.ts)
 }
 
 // The 7 categories that make up a complete generic business. Each tab owns one

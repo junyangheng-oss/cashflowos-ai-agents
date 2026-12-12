@@ -1,36 +1,38 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { SESSION_COOKIE, sessionsEnabled, verifySession } from '@/lib/session'
 
-// 🔒 Don't edit — this keeps your robot safe.
-// The passcode gate. In Next 16 this file is called `proxy.ts` (the old name
-// `middleware.ts` is deprecated and would print scary warnings for beginners).
+// 🔒 Don't edit — this keeps your app safe.
+// The front-door gate (Next 16 calls this file `proxy.ts`). Every page needs a
+// valid, SIGNED staff session cookie; anything else goes to /login. Which tabs a
+// person may open (and which branch they see) is checked again on each page in
+// lib/auth.ts, against the database, so a deactivated account stops working on
+// its next click.
 //
-// It's "a lock on the door, not bank-grade auth": if APP_PASSCODE is set and the
-// visitor has no session cookie, we bounce them to /login. If APP_PASSCODE is NOT
-// set, we DON'T gate anything — the app shows a calm setup banner instead, so a
-// half-configured clone never locks you out of your own HQ.
-export function proxy(req: NextRequest) {
-  const passcode = (process.env.APP_PASSCODE ?? '').trim()
-  if (!passcode) return NextResponse.next()          // no lock installed → open door
+// If Supabase isn't configured yet there is nothing to log in against, so we
+// don't gate (the app shows a calm setup banner instead).
+export async function proxy(req: NextRequest) {
+  if (!sessionsEnabled()) return NextResponse.next()
 
-  const session = req.cookies.get('cfo_session')?.value
-  if (session) return NextResponse.next()            // has the opaque session cookie → allow
+  const session = await verifySession(req.cookies.get(SESSION_COOKIE)?.value)
+  if (session) return NextResponse.next()
 
   const url = req.nextUrl.clone()
   url.pathname = '/login'
+  url.search = ''
   return NextResponse.redirect(url)
 }
 
 // The matcher protects every page EXCEPT the ones below, which must stay reachable
-// without the cookie:
-//   • /login, /api/login      — you can't log in through a locked login page
+// without a session:
+//   • /login, /signup, /forgot, /reset, /api/auth/* — you can't log in through a locked door
 //   • /api/telegram           — Telegram's webhook (has its own secret-header guard)
 //   • /api/cron-daily         — the daily cron (has its own fail-closed Bearer guard)
 //   • /manifest.webmanifest   — the REAL PWA manifest (app/manifest.ts serves HERE);
 //     /manifest.json          — belt-and-braces extra so install never silently breaks
 //   • /icons/*, /favicon.ico, /_next/* — static assets the install/render needs
-// A single missed exclusion here = a locked webhook on class day, so this list is tested.
+// A single missed exclusion here = a locked webhook, so keep this list exact.
 export const config = {
   matcher: [
-    '/((?!login|api/login|api/telegram|api/cron-daily|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico).*)',
+    '/((?!login|signup|forgot|reset|api/auth|api/telegram|api/cron-daily|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico).*)',
   ],
 }

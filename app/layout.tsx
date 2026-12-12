@@ -4,6 +4,8 @@ import Nav from './_components/Nav'
 import BottomNav from './_components/BottomNav'
 import ConnStatus from './_components/ConnStatus'
 import { getPendingCount } from '@/lib/records'
+import { getViewer } from '@/lib/auth'
+import { allowedHrefs, branchName, levelOf } from '@/lib/access'
 
 export const metadata: Metadata = {
   title: 'Smileage Dental',
@@ -21,7 +23,21 @@ export const viewport: Viewport = {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const pending = await getPendingCount()
+  const viewer = await getViewer()
+
+  // Not logged in (login / sign-up / reset screens): no sidebar, no tabs.
+  if (!viewer) {
+    return (
+      <html lang="en">
+        <body>{children}</body>
+      </html>
+    )
+  }
+
+  const allowed = allowedHrefs(viewer)
+  const pending = levelOf(viewer.perms, 'approvals') !== 'hidden' ? await getPendingCount() : 0
+  const where = viewer.allBranches ? 'All branches' : branchName(viewer.branch)
+
   return (
     <html lang="en">
       <body>
@@ -29,16 +45,23 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           {/* Desktop sidebar — hidden on phones (BottomNav takes over ≤768px). */}
           <aside className="side">
             <div className="brand">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="logo-img" src="/icons/logo.png" alt="" aria-hidden="true" />
               <span className="brand-text">Smileage Dental<span className="tagline">smile at all ages</span></span>
             </div>
-            <Nav pendingCount={pending} />
-            <p className="hint">One <code>records</code> table behind every tab. Your robots live in <code>agents/</code>.</p>
+            <Nav pendingCount={pending} allowed={allowed} />
+            <div className="me">
+              <p className="me-name">{viewer.name}</p>
+              <p className="me-role">{viewer.roleLabel} · {where}</p>
+              <form action="/api/auth/logout" method="post">
+                <button className="me-logout" type="submit">Log out</button>
+              </form>
+            </div>
           </aside>
           <main className="main"><ConnStatus />{children}</main>
         </div>
         {/* Phone bottom bar — hidden on desktop. */}
-        <BottomNav />
+        <BottomNav allowed={allowed} userLine={`${viewer.name} · ${viewer.roleLabel}`} />
       </body>
     </html>
   )
