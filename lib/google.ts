@@ -8,12 +8,30 @@ import crypto from 'crypto'
 
 type Key = { client_email: string; private_key: string }
 
+// The first complete {...} object in s (string-aware), so a key pasted twice,
+// or with stray text after it, still loads.
+function firstObject(s: string): string {
+  let depth = 0, inStr = false, esc = false
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue }
+    if (c === '"') inStr = true
+    else if (c === '{') depth++
+    else if (c === '}' && --depth === 0) return s.slice(0, i + 1)
+  }
+  return s
+}
+
+function parseKeyText(raw: string): Record<string, unknown> {
+  const text = raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8')
+  try { return JSON.parse(text) } catch { return JSON.parse(firstObject(text.trim())) }
+}
+
 function loadKey(): Key | null {
   const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim()
   if (!raw) return null
   try {
-    const text = raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8')
-    const k = JSON.parse(text)
+    const k = parseKeyText(raw) as { client_email?: string; private_key?: string }
     if (!k.client_email || !k.private_key) return null
     return { client_email: k.client_email, private_key: String(k.private_key).replace(/\\n/g, '\n') }
   } catch {
@@ -29,9 +47,10 @@ export function keyProblem(): string {
   if (raw === undefined) return 'GOOGLE_SERVICE_ACCOUNT_JSON is not set'
   const t = raw.trim()
   if (!t) return 'GOOGLE_SERVICE_ACCOUNT_JSON is empty'
-  const shape = `${t.length} chars, starts with ${t.startsWith('{') ? '{' : 'a non-{ character'}, ends with ${t.endsWith('}') ? '}' : 'a non-} character'}`
+  const copies = (t.match(/"private_key_id"/g) || []).length
+  const shape = `${t.length} chars, ${copies} key id field(s), starts with ${t.startsWith('{') ? '{' : 'a non-{ character'}, ends with ${t.endsWith('}') ? '}' : 'a non-} character'}`
   try {
-    const k = JSON.parse(t.startsWith('{') ? t : Buffer.from(t, 'base64').toString('utf8'))
+    const k = parseKeyText(t) as { client_email?: string; private_key?: string }
     if (!k.client_email || !k.private_key) return `GOOGLE_SERVICE_ACCOUNT_JSON is JSON but has no client_email/private_key (${shape})`
     return ''
   } catch {
