@@ -73,7 +73,8 @@ export async function GET(req: Request) {
   }
 
   // Staff form sheet -> HR panel (no-op until HR go-live). Never blocks the brief.
-  await runHrSync().catch(e => console.error('[CFO] HR sync failed:', e))
+  const hr = await runHrSync().catch(e => ({ ok: false, found: 0, added: 0, error: (e as Error).message }))
+  if (!hr.ok) console.error('[CFO] HR sync failed:', hr.error)
 
   // ① The brief.
   const { message, plain, needsYes, rows } = await composeBrief({ today, test, synced })
@@ -87,7 +88,7 @@ export async function GET(req: Request) {
 
   // A test stops here: no robots, no proposals.
   if (test) {
-    return Response.json({ ok: true, test: true, sent, recipients: to.length, sheets_added: synced.added, sheets_error: synced.error ?? null })
+    return Response.json({ ok: true, test: true, sent, recipients: to.length, sheets_added: synced.added, sheets_error: synced.error ?? null, hr_found: hr.found, hr_added: hr.added, hr_error: hr.error ?? null })
   }
 
   // ② SWEEP the scheduled agents — CREATE proposals only (they pass through ASK).
@@ -141,5 +142,6 @@ export async function GET(req: Request) {
     proposals_created: created,
     sheets_added: synced.added,
     sheets_error: synced.error ?? null,
+    hr_found: hr.found, hr_added: hr.added, hr_error: hr.error ?? null,
   })
 }
