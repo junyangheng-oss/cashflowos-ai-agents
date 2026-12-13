@@ -1,0 +1,84 @@
+// Barcode helpers (browser + server safe).
+//
+// Ordinary product barcodes (EAN-13 / UPC / Code 128) are just a number. Medicines
+// and many dental supplies carry a GS1 code (often a small square DataMatrix) that
+// also holds the batch and expiry, e.g. "(01)09555000000031(17)270630(10)LD2291".
+// parseScan() pulls those out so stock-in can fill batch + expiry automatically.
+
+export type Scan = { raw: string; keys: string[]; gtin?: string; batch?: string; expiry?: string; serial?: string }
+
+const GS = '\u001d'
+const FIXED: Record<string, number> = { '00': 18, '01': 14, '02': 14, '11': 6, '12': 6, '13': 6, '15': 6, '16': 6, '17': 6 }
+
+function yymmdd(v: string): string | undefined {
+  if (!/^\d{6}$/.test(v)) return undefined
+  const y = 2000 + Number(v.slice(0, 2))
+  const m = Number(v.slice(2, 4))
+  let d = Number(v.slice(4, 6))
+  if (m < 1 || m > 12) return undefined
+  if (d === 0) d = new Date(Date.UTC(y, m, 0)).getUTCDate() // "00" = end of that month
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+
+function parseGs1(s: string): Record<string, string> | null {
+  // Human-readable form: (01)...(17)...(10)...
+  if (s.startsWith('(')) {
+    const out: Record<string, string> = {}
+    const re = /\((\d{2,4})\)([^(]*)/g
+    let m: RegExpExecArray | null
+    while ((m = re.exec(s))) out[m[1]] = m[2].trim()
+    return Object.keys(out).length ? out : null
+  }
+  // Raw form: AIs packed together, variable-length fields end with a GS character.
+  let t = s.replace(/^\]([CdQe])\d/, '') // symbology prefix some scanners add
+  if (!/^(01|02|00)\d/.test(t)) return null
+  const out: Record<string, string> = {}
+  while (t.length >= 2) {
+    const ai2 = t.slice(0, 2)
+    if (FIXED[ai2]) {
+      out[ai2] = t.slice(2, 2 + FIXED[ai2])
+      t = t.slice(2 + FIXED[ai2])
+    } else if (ai2 === '10' || ai2 === '21' || ai2 === '22' || ai2 === '30' || ai2 === '37') {
+      const end = t.indexOf(GS, 2)
+      out[ai2] = end < 0 ? t.slice(2) : t.slice(2, end)
+      t = end < 0 ? '' : t.slice(end + 1)
+    } else break // an AI we don't need; stop safely
+    if (t.startsWith(GS)) t = t.slice(1)
+  }
+  return out['01'] || out['02'] ? out : null
+}
+
+export function parseScan(input: string): Scan {
+  const raw = input.replace(/[\r\n]+/g, '').trim()
+  const g = parseGs1(raw)
+  const keys = new Set<string>([raw])
+  const scan: Scan = { raw, keys: [] }
+  if (g) {
+    const gtin = g['01'] || g['02']
+    scan.gtin = gtin
+    scan.batch = g['10'] || undefined
+    scan.serial = g['21'] || undefined
+    scan.expiry = g['17'] ? yymmdd(g['17']) : undefined
+    if (gtin) keys.add(gtin)
+  }
+  // The same product may be printed as GTIN-14, EAN-13 or UPC-12: match all of them.
+  for (const k of Array.from(keys)) {
+    if (/^\d{8,14}$/.test(k)) {
+      const bare = k.replace(/^0+/, '')
+      keys.add(bare)
+      keys.add(bare.padStart(13, '0'))
+      keys.add(bare.padStart(14, '0'))
+    }
+  }
+  scan.keys = Array.from(keys).filter(Boolean)
+  return scan
+}
+
+// The code worth saving on an item: the GTIN when there is one, else what was scanned.
+export const codeToSave = (s: Scan) => s.gtin ?? s.raw
+
+export function findItem<T extends { barcodes: string[]; sku: string | null }>(items: T[], s: Scan): T | undefined {
+  const norm = (c: string) => (/^\d{8,14}$/.test(c) ? c.replace(/^0+/, '') : c.toLowerCase())
+  const want = new Set(s.keys.map(norm))
+  return items.find(i => i.barcodes.some(b => want.has(norm(b))) || (i.sku ? want.has(norm(i.sku)) : false))
+}

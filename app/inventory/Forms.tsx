@@ -259,12 +259,12 @@ export function PoActions({ id, status, canApprove, canEdit, lines }: {
 
 // ---- Items, suppliers, minimum levels ----
 export function ItemForm({ item, suppliers }: {
-  item?: { id: number; name: string; category: string; unit: string; sku: string | null; min_qty: number; track_expiry: boolean; cost: number | null; price: number | null; supplier_id: number | null; active: boolean; notes: string | null }
+  item?: { id: number; name: string; category: string; unit: string; sku: string | null; barcodes: string[]; min_qty: number; track_expiry: boolean; cost: number | null; price: number | null; supplier_id: number | null; active: boolean; notes: string | null }
   suppliers: SupplierOpt[]
 }) {
   const { msg, pending, run } = useSave()
   const [f, setF] = useState({
-    name: item?.name ?? '', category: item?.category ?? 'consumable', unit: item?.unit ?? 'pcs', sku: item?.sku ?? '',
+    name: item?.name ?? '', category: item?.category ?? 'consumable', unit: item?.unit ?? 'pcs', sku: item?.sku ?? '', barcodes: (item?.barcodes ?? []).join(', '),
     min_qty: String(item?.min_qty ?? ''), track_expiry: item?.track_expiry ?? false, cost: item?.cost != null ? String(item.cost) : '',
     price: item?.price != null ? String(item.price) : '', supplier_id: String(item?.supplier_id ?? ''), active: item?.active ?? true, notes: item?.notes ?? '',
   })
@@ -295,6 +295,7 @@ export function ItemForm({ item, suppliers }: {
         <Field label="Cost / unit (RM)"><input className="mini" inputMode="decimal" value={f.cost} onChange={set('cost')} /></Field>
         {f.category === 'product' || f.category === 'medicine' ? <Field label="Selling price (RM)"><input className="mini" inputMode="decimal" value={f.price} onChange={set('price')} /></Field> : null}
         <Field label="Code / SKU"><input className="mini" value={f.sku} onChange={set('sku')} /></Field>
+        <Field label="Barcode(s)" grow><input className="mini" value={f.barcodes} onChange={set('barcodes')} placeholder="scan or type; separate with commas" /></Field>
         <label className="tick" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
           <input type="checkbox" checked={f.track_expiry} onChange={e => setF({ ...f, track_expiry: e.target.checked })} /> Has expiry dates
         </label>
@@ -304,7 +305,7 @@ export function ItemForm({ item, suppliers }: {
           </label>
         ) : null}
         <button className="btn mini-btn" disabled={pending}
-          onClick={() => run(() => saveItem({ ...f, id: item?.id }), item ? undefined : () => setF({ ...f, name: '', sku: '', cost: '', price: '' }))}>{item ? 'Save' : 'Add item'}</button>
+          onClick={() => run(() => saveItem({ ...f, id: item?.id }), item ? undefined : () => setF({ ...f, name: '', sku: '', barcodes: '', cost: '', price: '' }))}>{item ? 'Save' : 'Add item'}</button>
       </div>
       <Msg msg={msg} />
     </>

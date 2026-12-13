@@ -97,6 +97,8 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
         <Stat label="Equipment service due ≤30d" value={a.serviceDue.length} yes={a.serviceDue.length > 0} href={link({ s: 'equipment' })} />
       </div>
 
+      <Link href={`/inventory/scan${pick ? `?b=${pick}` : ''}`} className="btn" style={{ textDecoration: 'none', display: 'inline-block', marginTop: 4 }}>📷 Scan barcode — stock in / out</Link>
+
       <nav style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '18px 0 6px' }}>
         {SECTIONS.map(x => (
           <Link key={x.key} href={link({ s: x.key, low: null })} className={`btn ${section === x.key ? '' : 'ghost'} mini-btn`} style={{ textDecoration: 'none' }}>{x.label}</Link>

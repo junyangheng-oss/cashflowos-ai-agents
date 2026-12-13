@@ -21,6 +21,7 @@ create table if not exists public.inv_items (
   category    text not null default 'consumable', -- consumable | medicine | equipment | product
   unit        text not null default 'pcs',        -- pcs, box, pack, bottle, tube, ...
   sku         text,
+  barcodes    text[] not null default '{}',     -- every code printed on it (box, single unit, GTIN)
   min_qty     numeric(12,2) not null default 0,   -- low-stock level per branch (override in inv_levels)
   track_expiry boolean not null default false,
   cost        numeric(12,2),                      -- last buying price per unit
@@ -31,6 +32,9 @@ create table if not exists public.inv_items (
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
+
+alter table public.inv_items add column if not exists barcodes text[] not null default '{}';
+create index if not exists inv_items_barcodes on public.inv_items using gin (barcodes);
 
 create table if not exists public.inv_levels (
   item_id bigint not null references public.inv_items(id) on delete cascade,

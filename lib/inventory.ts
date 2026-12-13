@@ -9,7 +9,7 @@ import { EXPIRY_WARN_DAYS, type PoLine } from './inv-types'
 
 export type Supplier = { id: number; name: string; phone: string | null; email: string | null; notes: string | null }
 export type Item = {
-  id: number; name: string; category: string; unit: string; sku: string | null; min_qty: number
+  id: number; name: string; category: string; unit: string; sku: string | null; barcodes: string[]; min_qty: number
   track_expiry: boolean; cost: number | null; price: number | null; supplier_id: number | null; active: boolean; notes: string | null
 }
 export type Level = { item_id: number; branch: string; min_qty: number }
@@ -49,7 +49,7 @@ export async function getInv(): Promise<InvData> {
   return {
     sample: false,
     suppliers: (su.data ?? []) as Supplier[],
-    items: (it.data ?? []).map(r => ({ ...r, min_qty: num(r.min_qty), cost: r.cost == null ? null : num(r.cost), price: r.price == null ? null : num(r.price) })) as Item[],
+    items: (it.data ?? []).map(r => ({ ...r, barcodes: r.barcodes ?? [], min_qty: num(r.min_qty), cost: r.cost == null ? null : num(r.cost), price: r.price == null ? null : num(r.price) })) as Item[],
     levels: (lv.data ?? []).map(r => ({ ...r, min_qty: num(r.min_qty) })) as Level[],
     batches: (ba.data ?? []).map(r => ({ ...r, qty: num(r.qty) })) as Batch[],
     moves: (mo.data ?? []).map(r => ({ ...r, qty: num(r.qty), unit_cost: r.unit_cost == null ? null : num(r.unit_cost) })) as Move[],
@@ -116,11 +116,11 @@ function sampleInv(): InvData {
     { id: 2, name: 'SAMPLE Pharma Distributor', phone: '03-8765 4321', email: null, notes: '30-day terms' },
   ]
   const it = (id: number, name: string, category: string, unit: string, min_qty: number, cost: number, extra: Partial<Item> = {}): Item =>
-    ({ id, name, category, unit, sku: null, min_qty, track_expiry: false, cost, price: null, supplier_id: 1, active: true, notes: null, ...extra })
+    ({ id, name, category, unit, sku: null, barcodes: [], min_qty, track_expiry: false, cost, price: null, supplier_id: 1, active: true, notes: null, ...extra })
   const items: Item[] = [
-    it(1, 'Nitrile gloves (M)', 'consumable', 'box', 10, 18),
-    it(2, 'Face masks 3-ply', 'consumable', 'box', 8, 9.5),
-    it(3, 'Lidocaine 2% w/ adrenaline', 'medicine', 'cartridge', 50, 2.2, { track_expiry: true, supplier_id: 2 }),
+    it(1, 'Nitrile gloves (M)', 'consumable', 'box', 10, 18, { barcodes: ['9555000000017'] }),
+    it(2, 'Face masks 3-ply', 'consumable', 'box', 8, 9.5, { barcodes: ['9555000000024'] }),
+    it(3, 'Lidocaine 2% w/ adrenaline', 'medicine', 'cartridge', 50, 2.2, { track_expiry: true, supplier_id: 2, barcodes: ['09555000000031'] }),
     it(4, 'Composite resin A2', 'consumable', 'syringe', 6, 85, { track_expiry: true }),
     it(5, 'Amoxicillin 500mg', 'medicine', 'pack', 10, 12, { track_expiry: true, supplier_id: 2, price: 25 }),
     it(6, 'Cotton rolls', 'consumable', 'pack', 5, 6),

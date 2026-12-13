@@ -95,6 +95,49 @@ export async function createPo(f: { supplier_id: string; branch: string; notes?:
   return error ? fail(error) : done(`✓ ${poNo(data.id)} sent for approval`)
 }
 
+// ---- Barcode scanning ----
+
+// Remember a barcode on an item (so the next scan finds it).
+export async function linkBarcode(itemId: number, code: string): Promise<Res> {
+  const g = await guard('edit')
+  if ('err' in g) return { ok: false, message: g.err! }
+  const c = String(code ?? '').trim().slice(0, 80)
+  if (c.length < 3) return { ok: false, message: 'That code is too short.' }
+  const { data: taken } = await supabase.from('inv_items').select('id, name').contains('barcodes', [c]).neq('id', itemId).limit(1)
+  if (taken?.length) return { ok: false, message: `That barcode is already on "${taken[0].name}".` }
+  const { data: item } = await supabase.from('inv_items').select('barcodes').eq('id', itemId).maybeSingle()
+  if (!item) return { ok: false, message: 'That item no longer exists.' }
+  const barcodes = Array.from(new Set([...(item.barcodes ?? []), c])).slice(0, 20)
+  const { error } = await supabase.from('inv_items').update({ barcodes, updated_at: new Date().toISOString() }).eq('id', itemId)
+  return error ? fail(error) : done('✓ Barcode saved on the item')
+}
+
+// Save a scanned basket in one go. mode: in = stock received, use / sell = taken out.
+export async function scanCommit(f: { mode: string; branch: string; note?: string; lines: { item_id: number; qty: number; batch_no?: string; expiry?: string }[] }): Promise<Res & { saved?: number }> {
+  const mode = ['in', 'use', 'sell'].includes(f.mode) ? f.mode : 'use'
+  const g = await guard(mode === 'in' ? 'edit' : 'view', f.branch)
+  if ('err' in g) return { ok: false, message: g.err! }
+  const lines = (f.lines ?? []).filter(l => Number(l.item_id) > 0 && Number(l.qty) > 0).slice(0, 200)
+  if (!lines.length) return { ok: false, message: 'Scan something first.' }
+  if (mode === 'in') {
+    const { data: need } = await supabase.from('inv_items').select('id, name, track_expiry').in('id', lines.map(l => l.item_id))
+    const missing = (need ?? []).find(it => it.track_expiry && lines.some(l => l.item_id === it.id && !isDate(l.expiry)))
+    if (missing) return { ok: false, message: `Add the expiry date for "${missing.name}".` }
+  }
+  let saved = 0
+  for (const l of lines) {
+    const qty = Math.round(Number(l.qty) * 100) / 100
+    const { error } = await apply(g.viewer, {
+      item: Number(l.item_id), branch: f.branch, qty: mode === 'in' ? qty : -qty, kind: mode === 'in' ? 'receive' : mode,
+      batch_no: mode === 'in' ? text(l.batch_no, 60) : null, expiry: mode === 'in' && isDate(l.expiry) ? l.expiry : null,
+      note: text(f.note) || 'Scanned',
+    })
+    if (error) return { ok: false, saved, message: `${saved ? `Saved ${saved} line(s) (removed from the list), then stopped: ` : ''}${fail(error).message}` }
+    saved++
+  }
+  return done(`✓ ${saved} line(s) saved — ${mode === 'in' ? 'added to stock' : mode === 'sell' ? 'recorded as sold' : 'recorded as used'}`)
+}
+
 // ---- Approvals ----
 
 export async function decidePo(id: number, decision: 'approved' | 'cancelled'): Promise<Res> {
@@ -175,7 +218,7 @@ export async function transferStock(f: { item_id: number; from: string; to: stri
 }
 
 export async function saveItem(f: {
-  id?: number; name: string; category: string; unit: string; sku?: string; min_qty: string; track_expiry: boolean
+  id?: number; name: string; category: string; unit: string; sku?: string; barcodes?: string; min_qty: string; track_expiry: boolean
   cost?: string; price?: string; supplier_id?: string; active?: boolean; notes?: string
 }): Promise<Res> {
   const g = await guard('edit')
@@ -187,6 +230,7 @@ export async function saveItem(f: {
     category: INV_CATEGORIES.some(c => c.key === f.category) ? f.category : 'consumable',
     unit: (UNITS as readonly string[]).includes(f.unit) ? f.unit : text(f.unit, 20) || 'pcs',
     sku: text(f.sku, 60),
+    barcodes: Array.from(new Set(String(f.barcodes ?? '').split(/[\s,;]+/).map(c => c.trim()).filter(c => c.length >= 3 && c.length <= 80))).slice(0, 20),
     min_qty: Math.max(0, n(f.min_qty) || 0),
     track_expiry: !!f.track_expiry,
     cost: n(f.cost) >= 0 ? n(f.cost) : null,
