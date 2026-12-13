@@ -117,7 +117,7 @@ export function parsePaymentRecordTab(rows: string[][], tab: string, fileName: s
 
 // Payment types that are money already collected at the counter. Anything else
 // (AIA, MEDNEFITS, Compumed, HEALTHMETRICS, …) is a panel/insurer claim still owed.
-const COLLECTED = /^(visa|master|amex|debit|credit|card|other card|cash|qr|duitnow|e-?wallet|tng|touch|grab|boost|bank transfer|transfer|online|deposit|cheque)/i
+const COLLECTED = /^(visa|master|amex|debit|credit|card|other card|cash|qr|duitnow|e-?wallet|tng|touch|grab|boost|my ?debit|alipay|wechat|shopee|spay|mae|fpx|bank transfer|transfer|online|deposit|cheque)/i
 
 export function parsePaymentTypeByDoctor(rows: string[][], fileName: string): ImportRow[] {
   const branch = branchFromFileName(fileName)
