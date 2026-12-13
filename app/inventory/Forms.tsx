@@ -13,7 +13,7 @@ import {
 } from './actions'
 
 type Res = { ok: boolean; message: string }
-export type ItemOpt = { id: number; name: string; unit: string; category: string; track_expiry: boolean; cost: number | null }
+export type ItemOpt = { id: number; name: string; unit: string; category: string; track_expiry: boolean; cost: number | null; sku?: string | null }
 type SupplierOpt = { id: number; name: string }
 
 function useSave() {
@@ -45,19 +45,33 @@ export function Fold({ title, children, open }: { title: string; children: React
   )
 }
 
+// Type-to-search picker: only the matches are drawn, so 1,000+ items stay fast.
 function ItemSelect({ items, value, onChange }: { items: ItemOpt[]; value: string; onChange: (v: string) => void }) {
+  const cur = items.find(i => String(i.id) === value)
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  const hits = open ? items.filter(i => words.every(w => i.name.toLowerCase().includes(w) || (i.sku ?? '').toLowerCase().includes(w))).slice(0, 40) : []
   return (
-    <select className="mini" value={value} onChange={e => onChange(e.target.value)}>
-      <option value="">— pick an item —</option>
-      {INV_CATEGORIES.map(c => {
-        const list = items.filter(i => i.category === c.key)
-        return list.length ? (
-          <optgroup key={c.key} label={`${c.ico} ${c.label}`}>
-            {list.map(i => <option key={i.id} value={i.id}>{i.name} ({i.unit})</option>)}
-          </optgroup>
-        ) : null
-      })}
-    </select>
+    <span style={{ position: 'relative', display: 'block' }}>
+      <input
+        className="mini" style={{ width: '100%' }} placeholder="Type to search items…"
+        value={open ? q : cur ? `${cur.name} (${cur.unit})` : ''}
+        onFocus={() => { setOpen(true); setQ('') }}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={e => setQ(e.target.value)}
+      />
+      {open ? (
+        <div style={{ position: 'absolute', zIndex: 30, left: 0, right: 0, top: '100%', maxHeight: 300, overflowY: 'auto', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 10, boxShadow: '0 8px 24px rgba(0,0,0,.14)' }}>
+          {hits.length ? hits.map(i => (
+            <button type="button" key={i.id} onMouseDown={e => { e.preventDefault(); onChange(String(i.id)); setOpen(false) }}
+              style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 0, borderBottom: '1px solid var(--line)', background: String(i.id) === value ? 'var(--line)' : 'none', cursor: 'pointer', fontSize: 14, color: 'inherit' }}>
+              {i.name} <span style={{ color: 'var(--ink-soft)', fontSize: 12 }}>{i.sku ? `${i.sku} · ` : ''}{i.unit}</span>
+            </button>
+          )) : <div style={{ padding: '8px 10px', color: 'var(--ink-soft)', fontSize: 13 }}>No item matches “{q}”.</div>}
+        </div>
+      ) : null}
+    </span>
   )
 }
 function BranchSelect({ branches, value, onChange }: { branches: string[]; value: string; onChange: (v: string) => void }) {

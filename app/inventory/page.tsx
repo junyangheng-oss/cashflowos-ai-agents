@@ -40,7 +40,7 @@ const expiryPill = (d: string | null) => {
 const when = (iso: string) => new Date(iso).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const fmt = (q: number) => (Number.isInteger(q) ? String(q) : q.toFixed(2))
 
-export default async function Inventory({ searchParams }: { searchParams: Promise<{ s?: string; b?: string; c?: string; low?: string }> }) {
+export default async function Inventory({ searchParams }: { searchParams: Promise<{ s?: string; b?: string; c?: string; low?: string; q?: string; edit?: string }> }) {
   const { viewer, level } = await requireTab('inventory')
   const canEdit = level === 'edit'
   const canApprove = viewer.isAdmin || viewer.canApprove
@@ -57,7 +57,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const items = data.items.filter(i => i.active)
   const itemById = new Map(data.items.map(i => [i.id, i]))
   const supplierById = new Map(data.suppliers.map(s => [s.id, s]))
-  const itemOpts: ItemOpt[] = items.map(i => ({ id: i.id, name: i.name, unit: i.unit, category: i.category, track_expiry: i.track_expiry, cost: i.cost }))
+  const itemOpts: ItemOpt[] = items.map(i => ({ id: i.id, name: i.name, unit: i.unit, category: i.category, track_expiry: i.track_expiry, cost: i.cost, sku: i.sku }))
   const scope = branch ? [branch] : myBranches
   const a = alerts(data, scope)
   const expired = a.expiring.filter(b => (daysTo(b.expiry) ?? 0) < 0)
@@ -65,15 +65,34 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const moves = data.moves.filter(m => scope.includes(m.branch))
   const pos = data.pos.filter(p => scope.includes(p.branch))
   const assets = data.assets.filter(x => scope.includes(x.branch))
-  const shown = items.filter(i => !cat || i.category === cat)
+  // Search + a page limit keep the screen light now that there are 1,000+ items.
+  const LIMIT = 100
+  const qWords = (sp.q ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+  const matches = (i: Item) => qWords.every(w => i.name.toLowerCase().includes(w) || (i.sku ?? '').toLowerCase().includes(w) || i.barcodes.some(b => b.toLowerCase().includes(w)))
+  const shown = items.filter(i => (!cat || i.category === cat) && matches(i))
+  const supplierOpts = data.suppliers.map(s => ({ id: s.id, name: s.name }))
+  const levelCount = new Map<number, number>()
+  for (const l of data.levels) levelCount.set(l.item_id, (levelCount.get(l.item_id) ?? 0) + 1)
+  const editItem = canEdit && sp.edit ? data.items.find(i => i.id === Number(sp.edit)) : undefined
 
   const link = (patch: Record<string, string | null>) => {
     const q = new URLSearchParams()
-    const cur: Record<string, string | null> = { s: section, b: pick, c: cat, ...patch }
+    const cur: Record<string, string | null> = { s: section, b: pick, c: cat, q: sp.q ?? null, ...patch }
     for (const [k, v] of Object.entries(cur)) if (v) q.set(k, v)
     return `/inventory?${q.toString()}`
   }
   const today = myToday()
+  const searchBox = (
+    <form method="get" action="/inventory" style={{ display: 'flex', gap: 6, margin: '10px 0', alignItems: 'center' }}>
+      <input type="hidden" name="s" value={section} />
+      {pick ? <input type="hidden" name="b" value={pick} /> : null}
+      {cat ? <input type="hidden" name="c" value={cat} /> : null}
+      <input className="mini" name="q" defaultValue={sp.q ?? ''} placeholder="🔍 Search item name or code…" style={{ flex: 1, minWidth: 0 }} />
+      <button className="btn mini-btn" type="submit">Search</button>
+      {sp.q ? <Link href={link({ q: null })} className="pill" style={{ textDecoration: 'none' }}>Clear</Link> : null}
+    </form>
+  )
+  const moreNote = (n: number) => (n > LIMIT ? <p className="cap" style={{ margin: '8px 0' }}>Showing the first {LIMIT} of {n} items. Search or pick a type to find others.</p> : null)
 
   // Low-stock items at the branch being worked on, ready to drop into a PO.
   const lowHere = a.low.filter(l => l.branch === workBranch).map(l => ({ item_id: l.item.id, qty: Math.max(1, Math.ceil(l.min * 2 - l.qty)) }))
@@ -129,13 +148,16 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
             <Link href={sp.low ? link({ low: null }) : link({ low: '1' })} className={`pill ${sp.low ? 'pending' : ''}`} style={{ textDecoration: 'none' }}>⚠️ Low only</Link>
           </nav>
 
-          {shown.length === 0 ? <div className="empty">No items yet. Add them under 🗂 Items &amp; suppliers.</div> : branch == null ? (
+          {searchBox}
+          {moreNote(shown.length)}
+          {shown.length === 0 ? <div className="empty">{qWords.length ? 'No item matches that search.' : 'No items yet. Add them under 🗂 Items & suppliers.'}</div> : branch == null ? (
             // All-branch overview: one row per item, one column per branch.
             <table className="tbl">
               <thead><tr><th>Item</th>{myBranches.map(b => <th key={b}>{shortName(b)}</th>)}<th>Total</th></tr></thead>
               <tbody>
                 {shown
                   .filter(i => !sp.low || myBranches.some(b => { const m = minFor(data.levels, i, b); return m > 0 && carries(data, i.id, b) && onHand(data.batches, i.id, b) <= m }))
+                  .slice(0, LIMIT)
                   .map(i => (
                     <tr key={i.id}>
                       <td data-label="Item">{i.name} <span style={{ color: 'var(--ink-soft)', fontSize: 12 }}>{i.unit}</span></td>
@@ -158,6 +180,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
                   .map(i => ({ i, q: onHand(data.batches, i.id, branch), m: minFor(data.levels, i, branch) }))
                   .filter(r => !sp.low || (r.m > 0 && r.q <= r.m && carries(data, r.i.id, branch)))
                   .sort((x, y) => Number(stockState(y.q, y.m) !== 'ok') - Number(stockState(x.q, x.m) !== 'ok') || x.i.name.localeCompare(y.i.name))
+                  .slice(0, LIMIT)
                   .map(({ i, q, m }) => (
                     <tr key={i.id}>
                       <td data-label="Item">{i.name}</td>
@@ -320,52 +343,66 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
       {/* ---------------- ITEMS & SUPPLIERS ---------------- */}
       {section === 'items' ? (
         <>
-          {canEdit ? <ItemForm suppliers={data.suppliers.map(s => ({ id: s.id, name: s.name }))} /> : null}
-          {INV_CATEGORIES.map(c => {
-            const list = data.items.filter(i => i.category === c.key)
-            if (!list.length) return null
+          {canEdit ? <ItemForm suppliers={supplierOpts} /> : null}
+          {editItem ? (
+            <div id="edit" style={{ border: '2px solid var(--line)', borderRadius: 13, padding: 12, margin: '12px 0', background: 'var(--card)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+                <b>✏️ {editItem.name}</b>
+                <Link href={link({ edit: null })}>Close ✕</Link>
+              </div>
+              <ItemForm key={editItem.id} item={editItem} suppliers={supplierOpts} />
+              <div style={{ marginTop: 10, fontSize: 13 }}>
+                <b>Low at, per branch</b> <span style={{ color: 'var(--ink-soft)' }}>(blank = default {editItem.min_qty || 0})</span>
+                {myBranches.map(b => (
+                  <div key={b} style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '4px 0' }}>
+                    <span style={{ width: 90 }}>{shortName(b)}</span>
+                    <LevelInput itemId={editItem.id} branch={b} value={data.levels.find(l => l.item_id === editItem.id && l.branch === b)?.min_qty ?? null} fallback={editItem.min_qty} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <nav style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '14px 0 6px' }}>
+            <Link href={link({ c: null })} className={`pill ${!cat ? 'active' : ''}`} style={{ textDecoration: 'none' }}>All types</Link>
+            {INV_CATEGORIES.map(c => <Link key={c.key} href={link({ c: c.key })} className={`pill ${cat === c.key ? 'active' : ''}`} style={{ textDecoration: 'none' }}>{c.ico} {c.label}</Link>)}
+          </nav>
+          {searchBox}
+          {(() => {
+            const list = data.items.filter(i => (!cat || i.category === cat) && matches(i))
+            const page = list.slice(0, LIMIT)
             return (
-              <details key={c.key} open style={{ marginTop: 14 }}>
-                <summary style={{ cursor: 'pointer', padding: '8px 4px', fontSize: 16 }}><b>{c.ico} {c.label}</b> <span style={{ color: 'var(--ink-soft)', fontSize: 14 }}>{list.length}</span></summary>
-                <table className="tbl">
-                  <thead><tr><th>Item</th><th>Code</th><th>Unit</th><th>Cost</th><th>Price</th><th>Expiry</th><th>Low at (default)</th>{canEdit ? <th>Low at per branch</th> : null}</tr></thead>
-                  <tbody>
-                    {list.map((i: Item) => (
-                      <tr key={i.id} style={i.active ? undefined : { opacity: 0.5 }}>
-                        <td data-label="Item">
-                          {canEdit ? (
-                            <details>
-                              <summary style={{ cursor: 'pointer' }}>{i.name}{i.active ? '' : ' (not in use)'}</summary>
-                              <ItemForm item={i} suppliers={data.suppliers.map(s => ({ id: s.id, name: s.name }))} />
-                            </details>
-                          ) : i.name}
-                        </td>
-                        <td data-label="Code"><Link href={`/inventory/labels?ids=${i.id}`} title="Print a label"><code>{internalCode(i.id)}</code></Link>{i.barcodes.length ? <span className="rowedit-msg"> +{i.barcodes.length}</span> : null}</td>
-                        <td data-label="Unit">{i.unit}</td>
-                        <td data-label="Cost">{i.cost != null ? rm(i.cost) : '—'}</td>
-                        <td data-label="Price">{i.price != null ? rm(i.price) : '—'}</td>
-                        <td data-label="Expiry">{i.track_expiry ? '✓' : '—'}</td>
-                        <td data-label="Low at">{i.min_qty || '—'}</td>
-                        {canEdit ? (
-                          <td data-label="Per branch">
-                            <details>
-                              <summary style={{ cursor: 'pointer', fontSize: 13 }}>{data.levels.filter(l => l.item_id === i.id).length ? `${data.levels.filter(l => l.item_id === i.id).length} custom` : 'set'}</summary>
-                              {myBranches.map(b => (
-                                <div key={b} style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '4px 0', fontSize: 13 }}>
-                                  <span style={{ width: 90 }}>{shortName(b)}</span>
-                                  <LevelInput itemId={i.id} branch={b} value={data.levels.find(l => l.item_id === i.id && l.branch === b)?.min_qty ?? null} fallback={i.min_qty} />
-                                </div>
-                              ))}
-                            </details>
-                          </td>
-                        ) : null}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </details>
+              <>
+                <p className="cap" style={{ margin: '8px 0' }}>
+                  {list.length} item{list.length === 1 ? '' : 's'}{list.length > LIMIT ? ` — showing the first ${LIMIT}. Search or pick a type to find others.` : ''}{canEdit ? ' Tap a name to edit it.' : ''}
+                </p>
+                {INV_CATEGORIES.map(c => {
+                  const rows = page.filter(i => i.category === c.key)
+                  if (!rows.length) return null
+                  return (
+                    <details key={c.key} open style={{ marginTop: 14 }}>
+                      <summary style={{ cursor: 'pointer', padding: '8px 4px', fontSize: 16 }}><b>{c.ico} {c.label}</b> <span style={{ color: 'var(--ink-soft)', fontSize: 14 }}>{list.filter(i => i.category === c.key).length}</span></summary>
+                      <table className="tbl">
+                        <thead><tr><th>Item</th><th>Code</th><th>Unit</th><th>Cost</th><th>Price</th><th>Expiry</th><th>Low at</th></tr></thead>
+                        <tbody>
+                          {rows.map((i: Item) => (
+                            <tr key={i.id} style={i.active ? undefined : { opacity: 0.5 }}>
+                              <td data-label="Item">{canEdit ? <Link href={`${link({ edit: String(i.id) })}#edit`}>{i.name}</Link> : i.name}{i.active ? '' : ' (not in use)'}</td>
+                              <td data-label="Code"><Link href={`/inventory/labels?ids=${i.id}`} title="Print a label"><code>{i.sku ?? internalCode(i.id)}</code></Link></td>
+                              <td data-label="Unit">{i.unit}</td>
+                              <td data-label="Cost">{i.cost != null ? rm(i.cost) : '—'}</td>
+                              <td data-label="Price">{i.price != null ? rm(i.price) : '—'}</td>
+                              <td data-label="Expiry">{i.track_expiry ? '✓' : '—'}</td>
+                              <td data-label="Low at">{i.min_qty || '—'}{levelCount.get(i.id) ? <span className="rowedit-msg"> +{levelCount.get(i.id)} branch</span> : null}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </details>
+                  )
+                })}
+              </>
             )
-          })}
+          })()}
           {data.items.length === 0 ? <div className="empty">No items yet — add your first one above.</div> : null}
 
           <h2 style={{ margin: '24px 0 10px', fontSize: 17 }}>Suppliers</h2>
