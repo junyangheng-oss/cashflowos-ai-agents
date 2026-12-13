@@ -22,6 +22,7 @@ export type Staff = {
   status: string
   details: Record<string, string>
   account_id?: string | null
+  pay?: import('./payroll').PaySettings
 }
 export type Site = { branch: string; lat: number | null; lng: number | null; radius_m: number; wifi_ips: string[] }
 export type Roster = { id: number; staff_id: number; work_date: string; start_time: string; end_time: string }

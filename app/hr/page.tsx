@@ -8,7 +8,8 @@ import { BRANCHES, branchName } from '@/lib/access'
 import { rm } from '@/lib/records'
 import { addDays, daysUntil, entitlement, excuse, getHr, hoursOf, lateness, mondayOf, myTimeOf, myToday, payrollTotal, reqLabel, reqWhen, usedThisYear, type Staff } from '@/lib/hr'
 import { BRANCH_STATE, STATE_NAME, holidayFor, type StateCode } from '@/lib/holidays'
-import { AddDocForm, AddHolidayForm, AddLeaveForm, AddStaffForm, DecideLeave, DecideRequest, DeleteDoc, DeleteHoliday, PayrollForm, RequestForm, RosterGrid, SiteSetup } from './Forms'
+import { AddDocForm, AddHolidayForm, AddLeaveForm, AddStaffForm, DecideLeave, DecideRequest, DeleteDoc, DeleteHoliday, RequestForm, RosterGrid, SiteSetup } from './Forms'
+import PayrollSection from './PayrollSection'
 
 export const dynamic = 'force-dynamic'
 
@@ -442,66 +443,7 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
         </>
       ) : null}
 
-      {section === 'payroll' ? (
-        <>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '8px 0' }}>
-            <span className="cap" style={{ margin: 0 }}>Month:</span>
-            {(months.length ? months : [month]).slice(0, 12).map(m => (
-              <Link key={m} href={`/hr?s=payroll&m=${m}`} className={`btn ${m === month ? '' : 'ghost'} mini-btn`} style={{ textDecoration: 'none' }}>{monthLabel(m)}</Link>
-            ))}
-          </div>
-          {canEdit && opts.length ? (
-            <PayrollForm staff={opts} month={month} defaults={Object.fromEntries(active.map(s => [s.id, { basic: Number(s.basic_salary || 0), allowance: Number(s.allowance || 0) }]))} />
-          ) : null}
-          <h2 style={{ margin: '18px 0 10px', fontSize: 17 }}>By branch · {monthLabel(month)}</h2>
-          <table className="tbl">
-            <thead><tr><th>Branch</th><th>People</th><th>Basic</th><th>Allowance</th><th>Commission</th><th>EPF+SOCSO+EIS (employer)</th><th>Total cost</th></tr></thead>
-            <tbody>
-              {BRANCHES.map(b => {
-                const rows = monthPay.filter(p => (byId.get(p.staff_id)?.branch || 'HQ') === b.code)
-                if (!rows.length) return null
-                const sum = (k: 'basic' | 'allowance' | 'commission') => rows.reduce((s, p) => s + Number(p[k]), 0)
-                const stat = rows.reduce((s, p) => s + Number(p.epf_er) + Number(p.socso_er) + Number(p.eis_er), 0)
-                return (
-                  <tr key={b.code}>
-                    <td data-label="Branch">{b.name}</td>
-                    <td data-label="People">{rows.length}</td>
-                    <td data-label="Basic">{rm(sum('basic'))}</td>
-                    <td data-label="Allowance">{rm(sum('allowance'))}</td>
-                    <td data-label="Commission">{rm(sum('commission'))}</td>
-                    <td data-label="Statutory">{rm(stat)}</td>
-                    <td data-label="Total cost"><b>{rm(rows.reduce((s, p) => s + payrollTotal(p), 0))}</b></td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          <h2 style={{ margin: '22px 0 10px', fontSize: 17 }}>Per person</h2>
-          <table className="tbl">
-            <thead><tr><th>Staff</th><th>Branch</th><th>Hours worked</th><th>Basic</th><th>Allowance</th><th>Commission</th><th>EPF</th><th>SOCSO</th><th>EIS</th><th>Total</th></tr></thead>
-            <tbody>
-              {monthPay.map(p => {
-                const s = byId.get(p.staff_id) as Staff | undefined
-                return (
-                  <tr key={p.id}>
-                    <td data-label="Staff">{s?.name}</td>
-                    <td data-label="Branch">{branchName(s?.branch)}</td>
-                    <td data-label="Hours worked">{monthHours(p.staff_id, month).toFixed(1)}</td>
-                    <td data-label="Basic">{rm(p.basic)}</td>
-                    <td data-label="Allowance">{rm(p.allowance)}</td>
-                    <td data-label="Commission">{rm(p.commission)}</td>
-                    <td data-label="EPF">{rm(p.epf_er)}</td>
-                    <td data-label="SOCSO">{rm(p.socso_er)}</td>
-                    <td data-label="EIS">{rm(p.eis_er)}</td>
-                    <td data-label="Total"><b>{rm(payrollTotal(p))}</b></td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          {monthPay.length === 0 ? <div className="empty">No payroll lines for {monthLabel(month)} yet.</div> : null}
-        </>
-      ) : null}
+      {section === 'payroll' ? <PayrollSection viewer={viewer} month={sp.m && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.m) ? sp.m : month} /> : null}
 
       {section === 'docs' ? (
         <>

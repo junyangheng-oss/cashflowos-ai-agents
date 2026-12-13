@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { canSeeBranch, getViewer } from '@/lib/auth'
 import { BRANCH_CODES, effectiveLevel } from '@/lib/access'
-import { DOC_TYPES, LEAVE_TYPES, epfEmployer, hrTablesReady } from '@/lib/hr'
+import { DOC_TYPES, LEAVE_TYPES, hrTablesReady } from '@/lib/hr'
 import { attachPunch, validRequest } from '@/lib/hr-requests'
 
 type Res = { ok: boolean; message: string }
@@ -88,21 +88,6 @@ export async function decideLeave(id: number, decision: 'approved' | 'rejected')
   if (l.status !== 'pending') return { ok: false, message: 'Already decided.' }
   const { error } = await supabase.from('hr_leave').update({ status: decision, decided_by: g.viewer.name }).eq('id', id).eq('status', 'pending')
   return error ? { ok: false, message: error.message } : done(decision === 'approved' ? '✓ Approved' : '✓ Rejected')
-}
-
-export async function savePayroll(f: { staff_id: number; month: string; basic: string; allowance: string; commission: string; epf_er: string; socso_er: string; eis_er: string }): Promise<Res> {
-  const g = await guard(f.staff_id)
-  if ('err' in g) return { ok: false, message: g.err! }
-  if (!/^\d{4}-\d{2}$/.test(f.month)) return { ok: false, message: 'Pick a month.' }
-  const basic = money(f.basic), allowance = money(f.allowance)
-  const row = {
-    staff_id: f.staff_id, month: f.month, basic, allowance, commission: money(f.commission),
-    // Blank employer EPF = the standard rate on basic + allowance.
-    epf_er: f.epf_er === '' ? epfEmployer(basic + allowance) : money(f.epf_er),
-    socso_er: money(f.socso_er), eis_er: money(f.eis_er),
-  }
-  const { error } = await supabase.from('hr_payroll').upsert(row, { onConflict: 'staff_id,month' })
-  return error ? { ok: false, message: error.message } : done('✓ Payroll saved')
 }
 
 export async function addDoc(f: { staff_id: number; doc_type: string; ref_no?: string; expiry_date?: string; notes?: string }): Promise<Res> {

@@ -23,6 +23,7 @@ export default async function Clock({ searchParams }: { searchParams: Promise<{ 
   let week: Roster[] = []
   let punches: Attendance[] = []
   let myReqs: HrRequest[] = []
+  let mySlips: { month: string; net: number }[] = []
   let holidays: Holiday[] = GAZETTED
   if (live) {
     const { data } = await supabase.from('hr_staff').select('id, name, branch').eq('account_id', viewer.id).maybeSingle()
@@ -35,6 +36,8 @@ export default async function Clock({ searchParams }: { searchParams: Promise<{ 
         supabase.from('hr_holidays').select('*').gte('date', today).lte('date', addDays(today, 1)),
       ])
       myReqs = (q.data ?? []) as HrRequest[]
+      const { data: ps } = await supabase.from('hr_payroll').select('month, net').eq('staff_id', staff.id).eq('status', 'confirmed').order('month', { ascending: false }).limit(6)
+      mySlips = (ps ?? []) as { month: string; net: number }[]
       if (!ho.error) holidays = (ho.data ?? []) as Holiday[]
       week = (r.data ?? []) as Roster[]
       shift = week.find(x => x.work_date === today)
@@ -74,6 +77,13 @@ export default async function Clock({ searchParams }: { searchParams: Promise<{ 
           <summary style={{ cursor: 'pointer', fontWeight: 600 }}>📨 Ask for short hours, a missed clock-in, absence, shift change or off day</summary>
           <RequestForm key={`${sp.req}-${sp.d}`} mode="self" initial={{ req_type: sp.req, work_date: sp.d && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? sp.d : undefined }} />
         </details>
+      ) : null}
+
+      {mySlips.length && staff ? (
+        <>
+          <h2 style={{ margin: '22px 0 10px', fontSize: 17 }}>🧾 My payslips</h2>
+          <p className="cap">{mySlips.map(p => <span key={p.month} style={{ marginRight: 14 }}><a href={`/hr/payslip/${staff!.id}/${p.month}`}>{p.month}</a> · RM {Number(p.net).toFixed(2)}</span>)}</p>
+        </>
       ) : null}
 
       {myReqs.length ? (

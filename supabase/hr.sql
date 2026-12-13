@@ -187,6 +187,81 @@ insert into public.hr_holidays (date, name, states, provisional) values
   ('2027-12-25', 'Christmas Day', '{SGR,KUL,JHR,PNG}', false)
 on conflict (date, name) do nothing;
 
+-- ---- Payroll (modelled on Worksy: pay items, fixed + one-off transactions, monthly run) ----
+-- Each person's pay settings (pay type, rates, tax category, children, zakat, YTD take-on …).
+alter table public.hr_staff add column if not exists pay jsonb not null default '{}'::jsonb;
+
+-- Pay item catalogue and how each counts for EPF / SOCSO / EIS / PCB.
+create table if not exists public.hr_pay_items (
+  code   text primary key,
+  name   text not null,
+  kind   text not null,                        -- earning | deduction
+  epf    boolean not null default true,
+  socso  boolean not null default true,
+  eis    boolean not null default true,
+  pcb    text not null default 'normal',        -- normal | additional | none
+  sort   int not null default 100
+);
+insert into public.hr_pay_items (code, name, kind, epf, socso, eis, pcb, sort) values
+  ('SALARY', 'Salary', 'earning', true, true, true, 'normal', 10),
+  ('DAILY', 'Daily wages', 'earning', true, true, true, 'normal', 11),
+  ('HOURLY', 'Hourly wages', 'earning', true, true, true, 'normal', 12),
+  ('CLEANING', 'Cleaning Allowance', 'earning', true, true, true, 'none', 20),
+  ('TIER', 'Tier Allowance', 'earning', true, true, true, 'normal', 21),
+  ('FULL_ATT', 'Full Attendance Allowance', 'earning', true, true, true, 'none', 22),
+  ('PUNCTUAL', 'Punctuality Allowance', 'earning', true, true, true, 'none', 23),
+  ('OT15', 'Workday Overtime 1.5', 'earning', false, false, false, 'additional', 30),
+  ('OT20', 'Rest Day Overtime 2.0', 'earning', false, false, false, 'additional', 31),
+  ('PH_WORK', 'Public Holiday Work 2.0', 'earning', false, false, false, 'additional', 32),
+  ('OT30', 'Public Holiday Overtime 3.0', 'earning', false, false, false, 'additional', 33),
+  ('COMMISSION', 'Commission', 'earning', true, true, true, 'additional', 40),
+  ('BONUS', 'Bonus', 'earning', true, false, false, 'additional', 41),
+  ('CLAIM', 'Claim reimbursement', 'earning', false, false, false, 'none', 50),
+  ('OTHER_ALLOW', 'Other Allowance', 'earning', true, true, true, 'normal', 60),
+  ('UNPAID', 'Unpaid leave / absence', 'deduction', true, true, true, 'normal', 80),
+  ('ADVANCE', 'Salary advance', 'deduction', false, false, false, 'none', 81),
+  ('OTHER_DED', 'Other deduction', 'deduction', false, false, false, 'none', 82)
+on conflict (code) do nothing;
+
+-- Fixed (recurring) items per person, e.g. Cleaning Allowance RM450 from 2026-08 onwards.
+create table if not exists public.hr_fixed_items (
+  id          bigserial primary key,
+  staff_id    bigint not null references public.hr_staff(id) on delete cascade,
+  code        text not null references public.hr_pay_items(code) on update cascade,
+  amount      numeric(12,2) not null,
+  start_month text not null,                   -- YYYY-MM
+  end_month   text,                            -- YYYY-MM, null = no end
+  created_at  timestamptz not null default now()
+);
+
+-- One-off items for a single month (claims, bonus, advance, adjustments).
+create table if not exists public.hr_adhoc_items (
+  id          bigserial primary key,
+  staff_id    bigint not null references public.hr_staff(id) on delete cascade,
+  month       text not null,
+  code        text not null references public.hr_pay_items(code) on update cascade,
+  amount      numeric(12,2) not null,
+  note        text,
+  created_at  timestamptz not null default now()
+);
+
+-- Payslip detail on the monthly payroll row.
+alter table public.hr_payroll
+  add column if not exists lines     jsonb not null default '[]'::jsonb,
+  add column if not exists gross     numeric(12,2) not null default 0,
+  add column if not exists deductions numeric(12,2) not null default 0,
+  add column if not exists epf_ee    numeric(12,2) not null default 0,
+  add column if not exists socso_ee  numeric(12,2) not null default 0,
+  add column if not exists eis_ee    numeric(12,2) not null default 0,
+  add column if not exists skbbk_ee  numeric(12,2) not null default 0,
+  add column if not exists pcb       numeric(12,2) not null default 0,
+  add column if not exists zakat     numeric(12,2) not null default 0,
+  add column if not exists net       numeric(12,2) not null default 0,
+  add column if not exists status    text not null default 'draft',   -- draft | confirmed
+  add column if not exists pay_date  date,
+  add column if not exists calc      jsonb not null default '{}'::jsonb,
+  add column if not exists updated_at timestamptz not null default now();
+
 -- Private bucket for clock-in selfies (only the server can read them).
 insert into storage.buckets (id, name, public) values ('hr-selfies', 'hr-selfies', false)
 on conflict (id) do nothing;
@@ -194,7 +269,7 @@ on conflict (id) do nothing;
 do $$
 declare t text;
 begin
-  foreach t in array array['hr_staff','hr_leave','hr_payroll','hr_documents','hr_sites','hr_roster','hr_attendance','hr_requests','hr_holidays'] loop
+  foreach t in array array['hr_staff','hr_leave','hr_payroll','hr_documents','hr_sites','hr_roster','hr_attendance','hr_requests','hr_holidays','hr_pay_items','hr_fixed_items','hr_adhoc_items'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select, insert, update, delete on public.%I to service_role', t);

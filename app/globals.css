@@ -366,3 +366,9 @@ select.login-input { appearance: auto; }
   .perm-tbl td:not(:first-child) { width: auto; text-align: right; }
   .adm-tbl td { align-items: center; }
 }
+
+/* Payslips print cleanly: hide the app chrome. */
+@media print {
+  .side, .bottomnav, .noprint { display: none !important; }
+  body { background: #fff; }
+}

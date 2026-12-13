@@ -9,6 +9,7 @@ import { rm } from '@/lib/records'
 import { daysUntil, entitlement, getHr, isSensitive, mask, payrollTotal, usedThisYear, yearsOfService } from '@/lib/hr'
 import { AddDocForm, AddLeaveForm, DecideLeave, LinkAccount, StaffEditForm } from '../../Forms'
 import { supabase } from '@/lib/supabase'
+import PaySection from './PaySection'
 
 export const dynamic = 'force-dynamic'
 
@@ -55,6 +56,8 @@ export default async function StaffPage({ params }: { params: Promise<{ id: stri
           <tr><td>Allowance</td><td>{s.allowance != null ? rm(s.allowance) : '—'}</td></tr>
         </tbody></table>
       )}
+
+      {viewer.isAdmin ? <PaySection s={s} /> : null}
 
       <h2 style={{ margin: '22px 0 6px', fontSize: 17 }}>App login (for clocking in)</h2>
       {canEdit ? (

@@ -8,7 +8,7 @@ import { BRANCHES } from '@/lib/access'
 import { addHoliday, addRequest, decideRequest, deleteHoliday } from './actions'
 import { submitRequest } from '../clock/actions'
 import { REQ_TYPES } from '@/lib/hr-req-types'
-import { addDoc, addLeave, addSiteWifi, addStaff, clearSiteWifi, decideLeave, deleteDoc, linkAccount, saveRoster, saveSiteLocation, savePayroll, updateStaff } from './actions'
+import { addDoc, addLeave, addSiteWifi, addStaff, clearSiteWifi, decideLeave, deleteDoc, linkAccount, saveRoster, saveSiteLocation, updateStaff } from './actions'
 
 type Opt = { id: number; name: string }
 type Res = { ok: boolean; message: string }
@@ -145,39 +145,6 @@ export function DecideLeave({ id }: { id: number }) {
       <button className="btn ghost mini-btn" disabled={pending} onClick={() => run(() => decideLeave(id, 'rejected'))}>Reject</button>
       {msg ? <span className="rowedit-msg">{msg}</span> : null}
     </span>
-  )
-}
-
-export function PayrollForm({ staff, month, defaults }: { staff: Opt[]; month: string; defaults: Record<number, { basic: number; allowance: number }> }) {
-  const { msg, pending, run } = useSave()
-  const first = staff[0]?.id
-  const [f, setF] = useState({
-    staff_id: String(first ?? ''), month,
-    basic: String(defaults[first]?.basic ?? ''), allowance: String(defaults[first]?.allowance ?? ''),
-    commission: '0', epf_er: '', socso_er: '', eis_er: '',
-  })
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const v = e.target.value
-    if (k === 'staff_id') {
-      const d = defaults[Number(v)]
-      setF({ ...f, staff_id: v, basic: String(d?.basic ?? ''), allowance: String(d?.allowance ?? '') })
-    } else setF({ ...f, [k]: v })
-  }
-  return (
-    <Fold title="➕ Enter or update a payroll line">
-      <div style={row}>
-        <Field label="Staff"><select className="mini" value={f.staff_id} onChange={set('staff_id')}>{staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-        <Field label="Month"><input className="mini" type="month" value={f.month} onChange={set('month')} /></Field>
-        <Field label="Basic"><input className="mini" inputMode="decimal" value={f.basic} onChange={set('basic')} style={{ width: 90 }} /></Field>
-        <Field label="Allowance"><input className="mini" inputMode="decimal" value={f.allowance} onChange={set('allowance')} style={{ width: 90 }} /></Field>
-        <Field label="Commission"><input className="mini" inputMode="decimal" value={f.commission} onChange={set('commission')} style={{ width: 90 }} /></Field>
-        <Field label="EPF (employer)"><input className="mini" inputMode="decimal" value={f.epf_er} onChange={set('epf_er')} placeholder="auto 13%/12%" style={{ width: 100 }} /></Field>
-        <Field label="SOCSO (employer)"><input className="mini" inputMode="decimal" value={f.socso_er} onChange={set('socso_er')} style={{ width: 90 }} /></Field>
-        <Field label="EIS (employer)"><input className="mini" inputMode="decimal" value={f.eis_er} onChange={set('eis_er')} style={{ width: 80 }} /></Field>
-        <button className="btn mini-btn" disabled={pending} onClick={() => run(() => savePayroll({ ...f, staff_id: Number(f.staff_id) }))}>Save</button>
-      </div>
-      {msg ? <p className="rowedit-msg">{msg}</p> : null}
-    </Fold>
   )
 }
 
