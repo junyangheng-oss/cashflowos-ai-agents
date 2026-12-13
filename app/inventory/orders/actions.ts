@@ -193,7 +193,7 @@ async function buyerName(b: { buyer_type: string; branch: string | null; custome
 
 const recKeys = (id: number) => [`inv-invoice|${id}|in`, `inv-invoice|${id}|out`]
 
-// Book the invoice in Cash In (HQ) and, for a branch, Cash Out (that branch), tagged
+// Book the invoice in Collection (HQ) and, for a branch, Expenditure (that branch), tagged
 // inter-company so group totals don't count it twice.
 async function postToCash(inv: { id: number; buyer_type: string; branch: string | null; total: number; due_date: string | null }, buyer: string) {
   const internal = inv.buyer_type === 'branch'
@@ -251,7 +251,7 @@ export async function createInvoice(doId: number, f: { due_date?: string; notes?
   }).select('id').single()
   if (error) return fail(error)
   const { error: e2 } = await postToCash({ id: data.id, buyer_type: d.buyer_type, branch: d.branch, total, due_date: due }, await buyerName(d))
-  if (e2) return { ok: true, message: `✓ ${invNo(data.id)} issued, but it couldn't be added to Cash In/Out: ${e2.message}`, id: data.id }
+  if (e2) return { ok: true, message: `✓ ${invNo(data.id)} issued, but it couldn't be added to Collection/Expenditure: ${e2.message}`, id: data.id }
   return done(`✓ ${invNo(data.id)} issued — RM ${total.toFixed(2)}`, data.id)
 }
 
@@ -276,7 +276,7 @@ export async function voidInvoice(id: number, reason: string): Promise<Res> {
   if (error) return fail(error)
   if (!data?.length) return { ok: false, message: 'Only an unpaid invoice can be voided.' }
   await supabase.from('records').delete().in('source_key', recKeys(id))
-  return done(`✓ ${invNo(id)} voided and taken out of Cash In/Out — you can issue a new one for that delivery`)
+  return done(`✓ ${invNo(id)} voided and taken out of Collection/Expenditure — you can issue a new one for that delivery`)
 }
 
 // ---------------- Outside clinics + company details ----------------

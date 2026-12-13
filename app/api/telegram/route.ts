@@ -616,7 +616,7 @@ function buildProposalText(v: VisionResult, limit: number): string {
   if (typeof v.amount === 'number' && v.amount > 0) {
     return (
       `🧾 Receipt read: <b>${amt}</b>${bits ? ` · ${bits}` : ''}. ` +
-      `That's over your RM${limit} auto-file limit — file it to Cash Out?`
+      `That's over your RM${limit} auto-file limit — file it to Expenditure?`
     )
   }
   return `🗂️ Looks like a document${v.merchant ? ` from ${v.merchant}` : ''}. File it to your Vault?`

@@ -19,7 +19,7 @@ function k(n: number): string {
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-// One line per branch: Cash In, Cash Out and Unpaid bills. Inter-company bills
+// One line per branch: Collection, Expenditure and Unpaid bills. Inter-company bills
 // (HQ <-> clinics) are left out, the same as the group totals.
 export function branchTable(rows: Rec[]): string {
   const pad = (s: string, n: number) => s.padStart(n)

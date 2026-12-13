@@ -1,4 +1,4 @@
-// 👉 This is your Cash In tab — money coming IN. Safe to edit the columns/labels.
+// 👉 This is your Collection tab — money coming IN. Safe to edit the columns/labels.
 // It reads the ONE `records` table, filtered to category='cash_in'. Copy this file's
 // shape when you add your own money tab.
 import { getRecords, rm, m, todayISO } from '@/lib/records'
@@ -57,11 +57,25 @@ export default async function CashIn() {
     return { code: b.code, name: b.name, list, months, ...totals(list) }
   }).filter(g => g.list.length > 0)
   const many = groups.length > 1
+  // Sales by doctor (rows imported from Dr Partner carry meta.doctor): one table per
+  // branch, a column per month (newest first), patient collections + panel claims.
+  const docTables = groups.map(g => {
+    const drows = g.list.filter(r => typeof r.meta?.doctor === 'string')
+    const months = Array.from(new Set(drows.map(monthKey))).sort((x, y) => y.localeCompare(x))
+    const names = Array.from(new Set(drows.map(r => String(r.meta?.doctor))))
+    const cell = (d: string, k: string) => sumOf(drows.filter(r => r.meta?.doctor === d && monthKey(r) === k))
+    const docs = names
+      .map(d => ({ name: d, byMonth: months.map(k => cell(d, k)), total: sumOf(drows.filter(r => r.meta?.doctor === d)) }))
+      .sort((a, b) => b.total - a.total)
+    const monthTotals = months.map(k => sumOf(drows.filter(r => monthKey(r) === k)))
+    const asOf = drows.map(r => r.meta?.as_of).filter(Boolean).sort().pop() as string | undefined
+    return { code: g.code, name: g.name, months, docs, monthTotals, total: sumOf(drows), asOf }
+  }).filter(t => t.docs.length > 0)
   const cols = canEdit ? 6 : 5
 
   return (
     <>
-      <h1 className="ph">Cash In 💰</h1>
+      <h1 className="ph">Collection 💰</h1>
       <p className="cap">Money coming in — paid vs waiting.</p>
 
       <div className="grid">
@@ -103,6 +117,38 @@ export default async function CashIn() {
               </table>
             </>
           ) : null}
+
+          {docTables.map(t => (
+            <div key={`doc-${t.code}`} style={{ marginTop: 22 }}>
+              <h2 style={{ margin: '0 0 4px', fontSize: 17 }}>🦷 Sales by doctor · {t.name}</h2>
+              <p className="cap" style={{ margin: '0 0 10px' }}>
+                From Dr Partner (payment type by doctor) — patient payments + panel claims{t.asOf ? `, current month up to ${t.asOf}` : ''}.
+              </p>
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Doctor</th>
+                    {t.months.map(k => <th key={k}>{monthLabel(k)}</th>)}
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {t.docs.map(d => (
+                    <tr key={d.name}>
+                      <td data-label="Doctor"><b>{d.name}</b></td>
+                      {d.byMonth.map((v, i) => <td key={t.months[i]} data-label={monthLabel(t.months[i])}>{v ? rm(v) : '—'}</td>)}
+                      <td data-label="Total"><b>{rm(d.total)}</b></td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td data-label="Doctor"><b>All doctors</b></td>
+                    {t.monthTotals.map((v, i) => <td key={t.months[i]} data-label={monthLabel(t.months[i])}><b>{rm(v)}</b></td>)}
+                    <td data-label="Total"><b>{rm(t.total)}</b></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          ))}
 
           {groups.map(g => (
             <details key={g.code} id={`branch-${g.code}`} open={!many} style={{ marginTop: 18 }}>

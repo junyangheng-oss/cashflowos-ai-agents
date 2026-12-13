@@ -224,7 +224,7 @@ export async function runBotAction(name: string, input: any, ctx: BotActionCtx):
         idempotencyKey: randomUUID(),
         payload: { op: 'insert', category: 'cash_in', title: source || 'Income', amount, status: 'pending', meta: { customer: input?.customer || undefined } },
         chatId,
-        text: `💰 Log income <b>${rm(amount)}</b>${source ? ` from ${source}` : ''}? (Approve to add to Cash In.)`,
+        text: `💰 Log income <b>${rm(amount)}</b>${source ? ` from ${source}` : ''}? (Approve to add to Collection.)`,
       })
       return JSON.stringify(
         row

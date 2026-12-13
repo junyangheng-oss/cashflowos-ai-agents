@@ -11,8 +11,8 @@ import MoreSheet, { type MoreTab } from './MoreSheet'
 const ALL: MoreTab[] = [
   { href: '/', label: 'Dashboard', ico: '🏠' },
   { href: '/clock', label: 'Clock in', ico: '⏱' },
-  { href: '/cash-in', label: 'Cash In', ico: '💰' },
-  { href: '/cash-out', label: 'Cash Out', ico: '🧾' },
+  { href: '/cash-in', label: 'Collection', ico: '💰' },
+  { href: '/cash-out', label: 'Expenditure', ico: '🧾' },
   { href: '/approvals', label: 'Approvals', ico: '🙋' },
   { href: '/leads', label: 'Leads', ico: '🧲' },
   { href: '/customers', label: 'Customers', ico: '🧑‍🤝‍🧑' },

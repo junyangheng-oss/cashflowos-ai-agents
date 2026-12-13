@@ -11,5 +11,5 @@ import { rm, m } from '@/lib/records'
 export function suggest(row: Rec): string {
   const amount = row.amount ? rm(row.amount) : 'an unclear amount'
   const merchant = m(row, 'merchant')
-  return `🧾 File ${amount}${merchant !== '—' ? ` · ${merchant}` : ''} to Cash Out?`
+  return `🧾 File ${amount}${merchant !== '—' ? ` · ${merchant}` : ''} to Expenditure?`
 }

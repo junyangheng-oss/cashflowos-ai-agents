@@ -1,4 +1,4 @@
-// 👉 This is your Cash Out tab — money going OUT, including receipts your robot
+// 👉 This is your Expenditure tab — money going OUT, including receipts your robot
 // files for you. Safe to edit the columns/labels. It reads the ONE `records`
 // table, filtered to category='cash_out'. Rows with meta.auto_filed = the Vault
 // agent filed them on autopilot (🟢) — we badge those so you can spot them.
@@ -66,7 +66,7 @@ export default async function CashOut() {
 
   return (
     <>
-      <h1 className="ph">Cash Out 🧾</h1>
+      <h1 className="ph">Expenditure 🧾</h1>
       <p className="cap">Money going out — including receipts your robot files for you.</p>
 
       <div className="grid">

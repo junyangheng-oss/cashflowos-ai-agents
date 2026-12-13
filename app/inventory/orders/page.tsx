@@ -229,7 +229,7 @@ export default async function HqOrders({ searchParams }: { searchParams: Promise
           <h2 style={{ margin: '18px 0 6px', fontSize: 17 }}>Paid / void</h2>
           {invTable(invoices.filter(x => x.status !== 'unpaid').slice(0, 100))}
           <p className="cap" style={{ marginTop: 8 }}>
-            Each invoice is also booked in Cash In (HQ){hq ? ' and, for a branch, in that branch’s Cash Out' : ' and in your Cash Out'}, marked inter-company so group totals don’t count it twice.
+            Each invoice is also booked in Collection (HQ){hq ? ' and, for a branch, in that branch’s Expenditure' : ' and in your Expenditure'}, marked inter-company so group totals don’t count it twice.
           </p>
         </>
       ) : null}

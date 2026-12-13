@@ -26,8 +26,8 @@ export const LEVEL_LABEL: Record<Level, string> = { hidden: 'Hidden', view: 'Vie
 // (so "edit" on that tab lets you change those rows).
 export const TAB_DEFS = [
   { key: 'dashboard', href: '/', label: 'Dashboard', category: null },
-  { key: 'cash_in', href: '/cash-in', label: 'Cash In', category: 'cash_in' },
-  { key: 'cash_out', href: '/cash-out', label: 'Cash Out', category: 'cash_out' },
+  { key: 'cash_in', href: '/cash-in', label: 'Collection', category: 'cash_in' },
+  { key: 'cash_out', href: '/cash-out', label: 'Expenditure', category: 'cash_out' },
   { key: 'leads', href: '/leads', label: 'Leads', category: 'lead' },
   { key: 'customers', href: '/customers', label: 'Customers', category: 'customer' },
   { key: 'content', href: '/content', label: 'Content', category: 'content' },

@@ -59,8 +59,8 @@ export default async function Dashboard() {
       {/* Row 2 — the money + the 🙋 count */}
       <p className="rowlabel">The Money</p>
       <div className="grid">
-        <Stat label="Cash In" value={rm(cashIn)} />
-        <Stat label="Cash Out" value={rm(cashOut)} />
+        <Stat label="Collection" value={rm(cashIn)} />
+        <Stat label="Expenditure" value={rm(cashOut)} />
         <Stat label="Net" value={rm(net)} />
         <Stat label="Who Owes Me" value={rm(owed)} />
         <Stat label="Bills Unpaid" value={rm(toPay)} href="/cash-out" />
