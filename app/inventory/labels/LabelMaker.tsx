@@ -13,7 +13,8 @@ import { generateBarcodes } from '../actions'
 
 // The code an item label carries: its EAN-13 (ours or the maker's) if it has one,
 // otherwise its own item code (SM00006) as Code 128. Both scan straight in.
-const labelCode = (it: LabelItem) => it.barcodes.find(isEan13) ?? internalCode(it.id)
+// A real EAN-13 first, else the item's own code (e.g. Xilnex RCT0002), else our SM code.
+const labelCode = (it: LabelItem) => it.barcodes.find(isEan13) ?? it.barcodes.find(c => /^[\x20-\x7e]{1,40}$/.test(c)) ?? internalCode(it.id)
 
 export type LabelItem = { id: number; name: string; unit: string; category: string; track_expiry: boolean; price: number | null; barcodes: string[] }
 type Pick = { copies: number; batch: string; expiry: string }

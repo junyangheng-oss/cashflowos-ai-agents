@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { canSeeBranch, getViewer } from '@/lib/auth'
 import { BRANCH_CODES, effectiveLevel, type Viewer } from '@/lib/access'
 import { invTablesReady } from '@/lib/inventory'
-import { INV_CATEGORIES, UNITS, poNo, type PoLine } from '@/lib/inv-types'
+import { DEFAULT_CATEGORY, INV_CATEGORIES, UNITS, poNo, type PoLine } from '@/lib/inv-types'
 
 // Every inventory write is re-checked here.
 //   View only  -> record usage / sales, stock count, request a purchase order
@@ -228,7 +228,7 @@ export async function saveItem(f: {
   if (!name) return { ok: false, message: 'Type the item name.' }
   const row = {
     name,
-    category: INV_CATEGORIES.some(c => c.key === f.category) ? f.category : 'consumable',
+    category: INV_CATEGORIES.some(c => c.key === f.category) ? f.category : DEFAULT_CATEGORY,
     unit: (UNITS as readonly string[]).includes(f.unit) ? f.unit : text(f.unit, 20) || 'pcs',
     sku: text(f.sku, 60),
     barcodes: Array.from(new Set(String(f.barcodes ?? '').split(/[\s,;]+/).map(c => c.trim()).filter(c => c.length >= 3 && c.length <= 80))).slice(0, 20),

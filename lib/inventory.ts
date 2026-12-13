@@ -118,15 +118,15 @@ function sampleInv(): InvData {
   const it = (id: number, name: string, category: string, unit: string, min_qty: number, cost: number, extra: Partial<Item> = {}): Item =>
     ({ id, name, category, unit, sku: null, barcodes: [], min_qty, track_expiry: false, cost, price: null, supplier_id: 1, active: true, notes: null, ...extra })
   const items: Item[] = [
-    it(1, 'Nitrile gloves (M)', 'consumable', 'box', 10, 18, { barcodes: ['9555000000017'] }),
-    it(2, 'Face masks 3-ply', 'consumable', 'box', 8, 9.5, { barcodes: ['9555000000024'] }),
-    it(3, 'Lidocaine 2% w/ adrenaline', 'medicine', 'cartridge', 50, 2.2, { track_expiry: true, supplier_id: 2, barcodes: ['09555000000031'] }),
-    it(4, 'Composite resin A2', 'consumable', 'syringe', 6, 85, { track_expiry: true }),
+    it(1, 'Nitrile gloves (M)', 'fmcg_disposable', 'box', 10, 18, { barcodes: ['9555000000017'] }),
+    it(2, 'Face masks 3-ply', 'fmcg_disposable', 'box', 8, 9.5, { barcodes: ['9555000000024'] }),
+    it(3, 'Lidocaine 2% w/ adrenaline', 'fmcg_material', 'cartridge', 50, 2.2, { track_expiry: true, supplier_id: 2, barcodes: ['09555000000031'] }),
+    it(4, 'Composite resin A2', 'filling', 'syringe', 6, 85, { track_expiry: true }),
     it(5, 'Amoxicillin 500mg', 'medicine', 'pack', 10, 12, { track_expiry: true, supplier_id: 2, price: 25 }),
-    it(6, 'Cotton rolls', 'consumable', 'pack', 5, 6),
+    it(6, 'Cotton rolls', 'fmcg_general', 'pack', 5, 6),
     it(7, 'Electric toothbrush', 'product', 'pcs', 3, 65, { price: 129 }),
-    it(8, 'Whitening kit (home)', 'product', 'kit', 2, 120, { price: 350, track_expiry: true }),
-    it(9, 'Handpiece O-rings', 'equipment', 'set', 2, 40),
+    it(8, 'Whitening kit (home)', 'whitening', 'kit', 2, 120, { price: 350, track_expiry: true }),
+    it(9, 'Handpiece O-rings', 'instruments', 'set', 2, 40),
   ]
   let bid = 0
   const b = (item_id: number, branch: string, qty: number, expiry: string | null = null, batch_no: string | null = null): Batch =>

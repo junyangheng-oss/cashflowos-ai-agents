@@ -6,7 +6,7 @@ import { newStoreBarcode } from '@/lib/gs1'
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { BRANCHES } from '@/lib/access'
-import { INV_CATEGORIES, UNITS } from '@/lib/inv-types'
+import { DEFAULT_CATEGORY, INV_CATEGORIES, UNITS } from '@/lib/inv-types'
 import {
   addSupplier, createPo, decidePo, markOrdered, markServiced, receivePo, receiveStock, recordUse,
   saveAsset, saveCount, saveItem, setLevel, transferStock,
@@ -265,7 +265,7 @@ export function ItemForm({ item, suppliers }: {
 }) {
   const { msg, pending, run } = useSave()
   const [f, setF] = useState({
-    name: item?.name ?? '', category: item?.category ?? 'consumable', unit: item?.unit ?? 'pcs', sku: item?.sku ?? '', barcodes: (item?.barcodes ?? []).join(', '),
+    name: item?.name ?? '', category: item?.category ?? DEFAULT_CATEGORY, unit: item?.unit ?? 'pcs', sku: item?.sku ?? '', barcodes: (item?.barcodes ?? []).join(', '),
     min_qty: String(item?.min_qty ?? ''), track_expiry: item?.track_expiry ?? false, cost: item?.cost != null ? String(item.cost) : '',
     price: item?.price != null ? String(item.price) : '', supplier_id: String(item?.supplier_id ?? ''), active: item?.active ?? true, notes: item?.notes ?? '',
   })
@@ -294,7 +294,7 @@ export function ItemForm({ item, suppliers }: {
           </select>
         </Field>
         <Field label="Cost / unit (RM)"><input className="mini" inputMode="decimal" value={f.cost} onChange={set('cost')} /></Field>
-        {f.category === 'product' || f.category === 'medicine' ? <Field label="Selling price (RM)"><input className="mini" inputMode="decimal" value={f.price} onChange={set('price')} /></Field> : null}
+        <Field label="Selling price (RM)"><input className="mini" inputMode="decimal" value={f.price} onChange={set('price')} /></Field>
         <Field label="Code / SKU"><input className="mini" value={f.sku} onChange={set('sku')} /></Field>
         <Field label="Barcode(s)" grow>
           <span style={{ display: 'flex', gap: 4 }}>
