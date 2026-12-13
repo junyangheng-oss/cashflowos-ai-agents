@@ -93,3 +93,25 @@ export function findItem<T extends { id: number; barcodes: string[]; sku: string
   const want = new Set(s.keys.map(norm))
   return items.find(i => i.barcodes.some(b => want.has(norm(b))) || (i.sku ? want.has(norm(i.sku)) : false))
 }
+
+// ---- Our own retail barcodes (EAN-13, in-store range) ----
+// GS1 keeps prefixes 20–29 for "restricted circulation" — codes a shop makes for
+// itself. Ours start with 20, so they never clash with a real product barcode, and
+// every scanner and till reads them like any supermarket barcode.
+export function ean13CheckDigit(d12: string): number {
+  let s = 0
+  for (let i = 0; i < 12; i++) s += Number(d12[i]) * (i % 2 ? 3 : 1)
+  return (10 - (s % 10)) % 10
+}
+export const isEan13 = (c: string) => /^\d{13}$/.test(c) && ean13CheckDigit(c.slice(0, 12)) === Number(c[12])
+export const isStoreBarcode = (c: string) => isEan13(c) && c.startsWith('20')
+export function newStoreBarcode(taken: Iterable<string> = []): string {
+  const used = new Set(taken)
+  for (;;) {
+    const r = new Uint32Array(2)
+    globalThis.crypto.getRandomValues(r)
+    const d12 = '20' + String(r[0] % 100000).padStart(5, '0') + String(r[1] % 100000).padStart(5, '0')
+    const code = d12 + ean13CheckDigit(d12)
+    if (!used.has(code)) return code
+  }
+}

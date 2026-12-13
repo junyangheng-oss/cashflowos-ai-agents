@@ -49,3 +49,31 @@ export function dataMatrixSvg(text: string): string {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (bm.get(x, y)) rects += `<rect x="${x + q}" y="${y + q}" width="1" height="1"/>`
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w + q * 2} ${h + q * 2}" shape-rendering="crispEdges"><rect width="${w + q * 2}" height="${h + q * 2}" fill="#fff"/><g fill="#000">${rects}</g></svg>`
 }
+
+// ---- EAN-13 (the supermarket barcode) ----
+const EAN_L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011']
+const EAN_G = ['0100111', '0110011', '0011011', '0100001', '0011101', '0111001', '0000101', '0010001', '0001001', '0010111']
+const EAN_R = ['1110010', '1100110', '1101100', '1000010', '1011100', '1001110', '1010000', '1000100', '1001000', '1110100']
+const EAN_PARITY = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL']
+
+/** The 95 modules of an EAN-13 ('1' = bar). */
+export function ean13Bits(code: string): string {
+  if (!/^\d{13}$/.test(code)) throw new Error('EAN-13 needs 13 digits')
+  const par = EAN_PARITY[Number(code[0])]
+  let bits = '101'
+  for (let i = 1; i <= 6; i++) bits += (par[i - 1] === 'L' ? EAN_L : EAN_G)[Number(code[i])]
+  bits += '01010'
+  for (let i = 7; i <= 12; i++) bits += EAN_R[Number(code[i])]
+  return bits + '101'
+}
+
+/** EAN-13 as an SVG; the guard bars run a little longer, like on a real pack. */
+export function ean13Svg(code: string, opts: { height?: number; module?: number } = {}): string {
+  const m = opts.module ?? 2, h = opts.height ?? 60, q = 11 * m
+  const bits = ean13Bits(code)
+  const guard = (i: number) => i < 3 || (i >= 45 && i < 50) || i >= 92
+  const total = bits.length * m + q * 2
+  let rects = ''
+  for (let i = 0; i < bits.length; i++) if (bits[i] === '1') rects += `<rect x="${q + i * m}" y="0" width="${m}" height="${guard(i) ? h : h * 0.88}"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${h}" preserveAspectRatio="none" shape-rendering="crispEdges"><rect width="${total}" height="${h}" fill="#fff"/><g fill="#000">${rects}</g></svg>`
+}

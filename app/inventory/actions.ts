@@ -1,5 +1,6 @@
 'use server'
 
+import { newStoreBarcode } from '@/lib/gs1'
 import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { canSeeBranch, getViewer } from '@/lib/auth'
@@ -240,10 +241,39 @@ export async function saveItem(f: {
     notes: text(f.notes, 500),
     updated_at: new Date().toISOString(),
   }
+  // A barcode can belong to one item only, or scanning would be ambiguous.
+  if (row.barcodes.length) {
+    let q = supabase.from('inv_items').select('name, barcodes').overlaps('barcodes', row.barcodes).limit(1)
+    if (f.id) q = q.neq('id', f.id)
+    const { data: clash } = await q
+    if (clash?.length) {
+      const code = row.barcodes.find(c => (clash[0].barcodes ?? []).includes(c))
+      return { ok: false, message: `Barcode ${code} is already on "${clash[0].name}".` }
+    }
+  }
   const { error } = f.id
     ? await supabase.from('inv_items').update(row).eq('id', f.id)
     : await supabase.from('inv_items').insert(row)
   return error ? fail(error) : done(f.id ? '✓ Item saved' : '✓ Item added')
+}
+
+// Give every active item that has no barcode its own EAN-13 (in-store range "20…").
+// Existing barcodes are never changed. Optionally only for the items picked.
+export async function generateBarcodes(ids?: number[]): Promise<Res & { made?: number }> {
+  const g = await guard('edit')
+  if ('err' in g) return { ok: false, message: g.err! }
+  const { data: items, error } = await supabase.from('inv_items').select('id, barcodes, active')
+  if (error) return fail(error)
+  const taken = new Set((items ?? []).flatMap(i => i.barcodes ?? []))
+  const todo = (items ?? []).filter(i => i.active && !(i.barcodes ?? []).length && (!ids?.length || ids.includes(i.id)))
+  if (!todo.length) return { ok: true, message: 'Every item already has a barcode.', made: 0 }
+  for (const it of todo) {
+    const code = newStoreBarcode(taken)
+    taken.add(code)
+    const { error: e } = await supabase.from('inv_items').update({ barcodes: [code], updated_at: new Date().toISOString() }).eq('id', it.id).eq('barcodes', '{}')
+    if (e) return fail(e)
+  }
+  return { ...done(`✓ Made ${todo.length} new barcode(s)`), made: todo.length }
 }
 
 export async function setLevel(itemId: number, branch: string, min: string): Promise<Res> {

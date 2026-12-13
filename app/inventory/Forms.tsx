@@ -2,6 +2,7 @@
 
 // Inventory forms. Every save is re-checked on the server (app/inventory/actions.ts).
 // In the preview (tables not created yet) each save answers "Saving starts after go-live".
+import { newStoreBarcode } from '@/lib/gs1'
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { BRANCHES } from '@/lib/access'
@@ -295,7 +296,13 @@ export function ItemForm({ item, suppliers }: {
         <Field label="Cost / unit (RM)"><input className="mini" inputMode="decimal" value={f.cost} onChange={set('cost')} /></Field>
         {f.category === 'product' || f.category === 'medicine' ? <Field label="Selling price (RM)"><input className="mini" inputMode="decimal" value={f.price} onChange={set('price')} /></Field> : null}
         <Field label="Code / SKU"><input className="mini" value={f.sku} onChange={set('sku')} /></Field>
-        <Field label="Barcode(s)" grow><input className="mini" value={f.barcodes} onChange={set('barcodes')} placeholder="scan or type; separate with commas" /></Field>
+        <Field label="Barcode(s)" grow>
+          <span style={{ display: 'flex', gap: 4 }}>
+            <input className="mini" style={{ flex: 1 }} value={f.barcodes} onChange={set('barcodes')} placeholder="scan, type, or ⚡ make one" />
+            <button type="button" className="btn ghost mini-btn" title="Make a new barcode for this item (EAN-13, starts with 20)"
+              onClick={() => setF({ ...f, barcodes: [f.barcodes.trim(), newStoreBarcode()].filter(Boolean).join(', ') })}>⚡ Generate</button>
+          </span>
+        </Field>
         <label className="tick" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
           <input type="checkbox" checked={f.track_expiry} onChange={e => setF({ ...f, track_expiry: e.target.checked })} /> Has expiry dates
         </label>
