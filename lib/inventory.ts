@@ -33,14 +33,26 @@ export type InvData = {
 
 const num = (v: unknown) => (v == null ? 0 : Number(v))
 
+// Supabase returns at most 1,000 rows per request, so read big tables page by page.
+type Page = { data: Record<string, any>[] | null; error: { message: string } | null }
+export async function allRows(page: (from: number, to: number) => PromiseLike<Page>): Promise<Page> {
+  const out: Record<string, any>[] = []
+  for (let from = 0; ; from += 1000) {
+    const r = await page(from, from + 999)
+    if (r.error) return { data: null, error: r.error }
+    out.push(...(r.data ?? []))
+    if ((r.data ?? []).length < 1000) return { data: out, error: null }
+  }
+}
+
 export async function getInv(): Promise<InvData> {
   if (!supabaseConfigured) return sampleInv()
   const since = new Date(Date.now() - 120 * 86400_000).toISOString()
   const [su, it, lv, ba, mo, as, po] = await Promise.all([
     supabase.from('inv_suppliers').select('*').order('name'),
-    supabase.from('inv_items').select('*').order('name'),
-    supabase.from('inv_levels').select('*'),
-    supabase.from('inv_batches').select('id, item_id, branch, batch_no, expiry, qty').gt('qty', 0),
+    allRows((a, b) => supabase.from('inv_items').select('*').order('name').order('id').range(a, b)),
+    allRows((a, b) => supabase.from('inv_levels').select('*').order('item_id').order('branch').range(a, b)),
+    allRows((a, b) => supabase.from('inv_batches').select('id, item_id, branch, batch_no, expiry, qty').gt('qty', 0).order('id').range(a, b)),
     supabase.from('inv_moves').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(1000),
     supabase.from('inv_assets').select('*').order('name'),
     supabase.from('inv_po').select('*').order('created_at', { ascending: false }).limit(300),

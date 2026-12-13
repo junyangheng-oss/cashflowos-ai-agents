@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { canSeeBranch, getViewer } from '@/lib/auth'
 import { BRANCH_CODES, effectiveLevel, type Viewer } from '@/lib/access'
-import { invTablesReady } from '@/lib/inventory'
+import { allRows, invTablesReady } from '@/lib/inventory'
 import { DEFAULT_CATEGORY, INV_CATEGORIES, UNITS, poNo, type PoLine } from '@/lib/inv-types'
 
 // Every inventory write is re-checked here.
@@ -262,7 +262,7 @@ export async function saveItem(f: {
 export async function generateBarcodes(ids?: number[]): Promise<Res & { made?: number }> {
   const g = await guard('edit')
   if ('err' in g) return { ok: false, message: g.err! }
-  const { data: items, error } = await supabase.from('inv_items').select('id, barcodes, active')
+  const { data: items, error } = await allRows((a, b) => supabase.from('inv_items').select('id, barcodes, active').order('id').range(a, b))
   if (error) return fail(error)
   const taken = new Set((items ?? []).flatMap(i => i.barcodes ?? []))
   const todo = (items ?? []).filter(i => i.active && !(i.barcodes ?? []).length && (!ids?.length || ids.includes(i.id)))
