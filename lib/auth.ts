@@ -4,7 +4,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { supabase, supabaseConfigured } from './supabase'
 import { SESSION_COOKIE, verifySession } from './session'
-import { allowedHrefs, levelOf, type Level, type Perms, type RoleRow, type TabKey, type Viewer } from './access'
+import { allowedHrefs, effectiveLevel, type Level, type Perms, type RoleRow, type TabKey, type Viewer } from './access'
 
 // Who is looking at this page, and what may they do? Read once per request
 // (React cache), straight from the database, so deactivating someone or
@@ -44,7 +44,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
 export async function requireTab(tab: TabKey): Promise<{ viewer: Viewer; level: Level }> {
   const viewer = await getViewer()
   if (!viewer) redirect('/login')
-  const level = levelOf(viewer.perms, tab)
+  const level = effectiveLevel(viewer, tab)
   if (level === 'hidden') redirect(firstAllowed(viewer))
   return { viewer, level }
 }

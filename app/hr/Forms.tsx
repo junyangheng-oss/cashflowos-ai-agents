@@ -1,0 +1,212 @@
+'use client'
+
+// HR forms. Every save is re-checked on the server (app/hr/actions.ts). In the
+// preview (tables not created yet) each save answers "Saving starts after go-live".
+import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { BRANCHES } from '@/lib/access'
+import { addDoc, addLeave, addStaff, decideLeave, deleteDoc, savePayroll, updateStaff } from './actions'
+
+type Opt = { id: number; name: string }
+type Res = { ok: boolean; message: string }
+
+function useSave() {
+  const router = useRouter()
+  const [msg, setMsg] = useState('')
+  const [pending, start] = useTransition()
+  const run = (fn: () => Promise<Res>, after?: () => void) =>
+    start(async () => {
+      const r = await fn()
+      setMsg(r.message)
+      if (r.ok) {
+        after?.()
+        router.refresh()
+      }
+    })
+  return { msg, pending, run }
+}
+
+const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
+  <label className="field"><span>{label}</span>{children}</label>
+)
+const box: React.CSSProperties = { background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 13, padding: 14, margin: '12px 0' }
+const row: React.CSSProperties = { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }
+
+function Fold({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <details style={box}>
+      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>{title}</summary>
+      <div style={{ marginTop: 12 }}>{children}</div>
+    </details>
+  )
+}
+
+export function AddStaffForm({ branches }: { branches: string[] }) {
+  const { msg, pending, run } = useSave()
+  const [f, setF] = useState({ name: '', branch: branches[0] || 'HQ', position: '', employment_type: 'Full time', phone: '', start_date: '' })
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
+  return (
+    <Fold title="➕ Add a staff member (not in the form sheet)">
+      <div style={row}>
+        <Field label="Name"><input className="mini" value={f.name} onChange={set('name')} /></Field>
+        <Field label="Branch">
+          <select className="mini" value={f.branch} onChange={set('branch')}>
+            {BRANCHES.filter(b => branches.includes(b.code)).map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Position"><input className="mini" value={f.position} onChange={set('position')} placeholder="e.g. DSA" /></Field>
+        <Field label="Type">
+          <select className="mini" value={f.employment_type} onChange={set('employment_type')}>
+            <option>Full time</option><option>Part time</option><option>Locum</option><option>Intern</option>
+          </select>
+        </Field>
+        <Field label="Phone"><input className="mini" value={f.phone} onChange={set('phone')} /></Field>
+        <Field label="Start date"><input className="mini" type="date" value={f.start_date} onChange={set('start_date')} /></Field>
+        <button className="btn mini-btn" disabled={pending} onClick={() => run(() => addStaff(f), () => setF({ ...f, name: '', phone: '' }))}>Add</button>
+      </div>
+      {msg ? <p className="rowedit-msg">{msg}</p> : null}
+    </Fold>
+  )
+}
+
+export function StaffEditForm({ s, canMove, showPay }: { s: { id: number; position: string | null; start_date: string | null; basic_salary: number | null; allowance: number | null; status: string; branch: string; phone: string | null }; canMove: boolean; showPay: boolean }) {
+  const { msg, pending, run } = useSave()
+  const [f, setF] = useState({
+    position: s.position ?? '', start_date: s.start_date ?? '', phone: s.phone ?? '',
+    basic_salary: s.basic_salary != null ? String(s.basic_salary) : '', allowance: s.allowance != null ? String(s.allowance) : '',
+    status: s.status, branch: s.branch,
+  })
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
+  const payload = { ...f, ...(canMove ? {} : { branch: undefined }), ...(showPay ? {} : { basic_salary: undefined, allowance: undefined }) }
+  return (
+    <div style={box}>
+      <div style={row}>
+        <Field label="Position"><input className="mini" value={f.position} onChange={set('position')} /></Field>
+        <Field label="Start date"><input className="mini" type="date" value={f.start_date} onChange={set('start_date')} /></Field>
+        <Field label="Phone"><input className="mini" value={f.phone} onChange={set('phone')} /></Field>
+        {showPay ? (
+          <>
+            <Field label="Basic salary (RM)"><input className="mini" inputMode="decimal" value={f.basic_salary} onChange={set('basic_salary')} /></Field>
+            <Field label="Fixed allowance (RM)"><input className="mini" inputMode="decimal" value={f.allowance} onChange={set('allowance')} /></Field>
+          </>
+        ) : null}
+        <Field label="Status">
+          <select className="mini" value={f.status} onChange={set('status')}><option value="active">active</option><option value="resigned">resigned</option></select>
+        </Field>
+        {canMove ? (
+          <Field label="Branch">
+            <select className="mini" value={f.branch} onChange={set('branch')}>{BRANCHES.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}</select>
+          </Field>
+        ) : null}
+        <button className="btn mini-btn" disabled={pending} onClick={() => run(() => updateStaff(s.id, payload))}>Save</button>
+      </div>
+      {msg ? <p className="rowedit-msg">{msg}</p> : null}
+    </div>
+  )
+}
+
+export function AddLeaveForm({ staff, fixedStaff }: { staff: Opt[]; fixedStaff?: number }) {
+  const { msg, pending, run } = useSave()
+  const [f, setF] = useState({ staff_id: String(fixedStaff ?? staff[0]?.id ?? ''), leave_type: 'annual', start_date: '', end_date: '', days: '1', reason: '' })
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
+  return (
+    <Fold title="➕ Add a leave request">
+      <div style={row}>
+        {fixedStaff ? null : (
+          <Field label="Staff">
+            <select className="mini" value={f.staff_id} onChange={set('staff_id')}>{staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          </Field>
+        )}
+        <Field label="Type">
+          <select className="mini" value={f.leave_type} onChange={set('leave_type')}>
+            <option value="annual">Annual</option><option value="medical">Medical (MC)</option><option value="emergency">Emergency</option><option value="unpaid">Unpaid</option>
+          </select>
+        </Field>
+        <Field label="From"><input className="mini" type="date" value={f.start_date} onChange={set('start_date')} /></Field>
+        <Field label="To"><input className="mini" type="date" value={f.end_date} onChange={set('end_date')} /></Field>
+        <Field label="Days"><input className="mini" inputMode="decimal" value={f.days} onChange={set('days')} style={{ width: 60 }} /></Field>
+        <Field label="Reason"><input className="mini" value={f.reason} onChange={set('reason')} /></Field>
+        <button className="btn mini-btn" disabled={pending} onClick={() => run(() => addLeave({ ...f, staff_id: Number(f.staff_id) }))}>Add</button>
+      </div>
+      {msg ? <p className="rowedit-msg">{msg}</p> : null}
+    </Fold>
+  )
+}
+
+export function DecideLeave({ id }: { id: number }) {
+  const { msg, pending, run } = useSave()
+  if (msg.startsWith('✓')) return <span className="rowedit-msg">{msg}</span>
+  return (
+    <span className="rowedit">
+      <button className="btn mini-btn" disabled={pending} onClick={() => run(() => decideLeave(id, 'approved'))}>Approve</button>
+      <button className="btn ghost mini-btn" disabled={pending} onClick={() => run(() => decideLeave(id, 'rejected'))}>Reject</button>
+      {msg ? <span className="rowedit-msg">{msg}</span> : null}
+    </span>
+  )
+}
+
+export function PayrollForm({ staff, month, defaults }: { staff: Opt[]; month: string; defaults: Record<number, { basic: number; allowance: number }> }) {
+  const { msg, pending, run } = useSave()
+  const first = staff[0]?.id
+  const [f, setF] = useState({
+    staff_id: String(first ?? ''), month,
+    basic: String(defaults[first]?.basic ?? ''), allowance: String(defaults[first]?.allowance ?? ''),
+    commission: '0', epf_er: '', socso_er: '', eis_er: '',
+  })
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const v = e.target.value
+    if (k === 'staff_id') {
+      const d = defaults[Number(v)]
+      setF({ ...f, staff_id: v, basic: String(d?.basic ?? ''), allowance: String(d?.allowance ?? '') })
+    } else setF({ ...f, [k]: v })
+  }
+  return (
+    <Fold title="➕ Enter or update a payroll line">
+      <div style={row}>
+        <Field label="Staff"><select className="mini" value={f.staff_id} onChange={set('staff_id')}>{staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+        <Field label="Month"><input className="mini" type="month" value={f.month} onChange={set('month')} /></Field>
+        <Field label="Basic"><input className="mini" inputMode="decimal" value={f.basic} onChange={set('basic')} style={{ width: 90 }} /></Field>
+        <Field label="Allowance"><input className="mini" inputMode="decimal" value={f.allowance} onChange={set('allowance')} style={{ width: 90 }} /></Field>
+        <Field label="Commission"><input className="mini" inputMode="decimal" value={f.commission} onChange={set('commission')} style={{ width: 90 }} /></Field>
+        <Field label="EPF (employer)"><input className="mini" inputMode="decimal" value={f.epf_er} onChange={set('epf_er')} placeholder="auto 13%/12%" style={{ width: 100 }} /></Field>
+        <Field label="SOCSO (employer)"><input className="mini" inputMode="decimal" value={f.socso_er} onChange={set('socso_er')} style={{ width: 90 }} /></Field>
+        <Field label="EIS (employer)"><input className="mini" inputMode="decimal" value={f.eis_er} onChange={set('eis_er')} style={{ width: 80 }} /></Field>
+        <button className="btn mini-btn" disabled={pending} onClick={() => run(() => savePayroll({ ...f, staff_id: Number(f.staff_id) }))}>Save</button>
+      </div>
+      {msg ? <p className="rowedit-msg">{msg}</p> : null}
+    </Fold>
+  )
+}
+
+export function AddDocForm({ staff, fixedStaff }: { staff: Opt[]; fixedStaff?: number }) {
+  const { msg, pending, run } = useSave()
+  const [f, setF] = useState({ staff_id: String(fixedStaff ?? staff[0]?.id ?? ''), doc_type: 'APC', ref_no: '', expiry_date: '', notes: '' })
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
+  return (
+    <Fold title="➕ Add a document">
+      <div style={row}>
+        {fixedStaff ? null : (
+          <Field label="Staff"><select className="mini" value={f.staff_id} onChange={set('staff_id')}>{staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+        )}
+        <Field label="Type">
+          <select className="mini" value={f.doc_type} onChange={set('doc_type')}><option>APC</option><option>Contract</option><option>Work permit</option><option>Other</option></select>
+        </Field>
+        <Field label="Ref no."><input className="mini" value={f.ref_no} onChange={set('ref_no')} /></Field>
+        <Field label="Expires"><input className="mini" type="date" value={f.expiry_date} onChange={set('expiry_date')} /></Field>
+        <Field label="Notes"><input className="mini" value={f.notes} onChange={set('notes')} /></Field>
+        <button className="btn mini-btn" disabled={pending} onClick={() => run(() => addDoc({ ...f, staff_id: Number(f.staff_id) }), () => setF({ ...f, ref_no: '', notes: '' }))}>Add</button>
+      </div>
+      {msg ? <p className="rowedit-msg">{msg}</p> : null}
+    </Fold>
+  )
+}
+
+export function DeleteDoc({ id }: { id: number }) {
+  const { msg, pending, run } = useSave()
+  return (
+    <span className="rowedit">
+      <button className="btn ghost mini-btn" disabled={pending} onClick={() => { if (confirm('Remove this document record?')) run(() => deleteDoc(id)) }}>Remove</button>
+      {msg ? <span className="rowedit-msg">{msg}</span> : null}
+    </span>
+  )
+}

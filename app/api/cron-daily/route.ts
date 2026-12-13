@@ -4,6 +4,7 @@ import { todayISO } from '@/lib/records'
 import { propose, proposeAndNotify, runAutopilot } from '@/lib/actions'
 import { SCHEDULED, type ProposalDraft } from '@/agents/registry'
 import { runSync } from '@/lib/sheet-sync'
+import { runHrSync } from '@/lib/hr-sync'
 import { composeBrief, getSetting, setSetting } from '@/lib/brief'
 
 // 🔒 Don't edit — this keeps your robot safe.
@@ -70,6 +71,9 @@ export async function GET(req: Request) {
   } catch (e) {
     synced = { added: 0, error: (e as Error).message }
   }
+
+  // Staff form sheet -> HR panel (no-op until HR go-live). Never blocks the brief.
+  await runHrSync().catch(e => console.error('[CFO] HR sync failed:', e))
 
   // ① The brief.
   const { message, plain, needsYes, rows } = await composeBrief({ today, test, synced })

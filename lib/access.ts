@@ -35,6 +35,7 @@ export const TAB_DEFS = [
   { key: 'approvals', href: '/approvals', label: 'Approvals', category: null },
   { key: 'employees', href: '/employees', label: 'AI Employees', category: null },
   { key: 'vault', href: '/vault', label: 'Vault', category: null },
+  { key: 'hr', href: '/hr', label: 'HR', category: null },
 ] as const
 export type TabKey = (typeof TAB_DEFS)[number]['key']
 
@@ -76,9 +77,17 @@ export function levelOf(perms: Perms, tab: TabKey): Level {
   return l === 'view' || l === 'edit' ? l : 'hidden'
 }
 
+// Like levelOf, but admins can always open (and edit) the HR tab, so the owner
+// never locks themselves out of it. Other roles get HR only if the Admin tab
+// switches it on for their role.
+export function effectiveLevel(v: Pick<Viewer, 'perms' | 'isAdmin'>, tab: TabKey): Level {
+  if (tab === 'hr' && v.isAdmin) return 'edit'
+  return levelOf(v.perms, tab)
+}
+
 // Hrefs of the tabs this person may open (Admin last, for admins).
 export function allowedHrefs(v: Pick<Viewer, 'perms' | 'isAdmin'>): string[] {
-  const hrefs: string[] = TAB_DEFS.filter(t => levelOf(v.perms, t.key) !== 'hidden').map(t => t.href)
+  const hrefs: string[] = TAB_DEFS.filter(t => effectiveLevel(v, t.key) !== 'hidden').map(t => t.href)
   if (v.isAdmin) hrefs.push('/admin')
   return hrefs
 }

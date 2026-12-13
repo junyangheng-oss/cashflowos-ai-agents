@@ -105,6 +105,18 @@ export async function composeBrief(opts: { today: string; test?: boolean; synced
     `<b>The river</b>\n${funnelLine}\n\n` +
     `<b>Needs you</b>\n${ask}${sync}`
 
+  // HR line (only once the HR tables exist): expiring documents + leave waiting.
+  if (supabaseConfigured) {
+    const soon = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+    const [d, l] = await Promise.all([
+      supabase.from('hr_documents').select('id', { count: 'exact', head: true }).lte('expiry_date', soon),
+      supabase.from('hr_leave').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    ])
+    if (!d.error && !l.error && ((d.count ?? 0) > 0 || (l.count ?? 0) > 0)) {
+      message += `\n\n<b>HR</b>\n📄 ${d.count ?? 0} document(s) expired or expiring within 30 days · 🌴 ${l.count ?? 0} leave request(s) waiting`
+    }
+  }
+
   const plain = message
   if (process.env.ANTHROPIC_API_KEY?.trim()) {
     const narrative = await chiefOfStaff(rows, opts.today)

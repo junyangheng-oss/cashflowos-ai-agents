@@ -1,4 +1,5 @@
 import { runSync } from '@/lib/sheet-sync'
+import { runHrSync } from '@/lib/hr-sync'
 
 // Run the Google Sheets sync on demand. Same fail-closed Bearer as the cron:
 //   GET /api/sync          → import new rows
@@ -14,5 +15,6 @@ export async function GET(req: Request) {
   }
   const dryRun = new URL(req.url).searchParams.get('dry') === '1'
   const report = await runSync({ dryRun })
-  return Response.json(report, { status: report.ok ? 200 : 500 })
+  const hr = await runHrSync({ dryRun }) // staff form sheet; no-op until HR go-live
+  return Response.json({ ...report, hr }, { status: report.ok ? 200 : 500 })
 }
