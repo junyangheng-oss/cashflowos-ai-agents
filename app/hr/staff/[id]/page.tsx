@@ -7,7 +7,8 @@ import { requireTab, canSeeBranch } from '@/lib/auth'
 import { branchName } from '@/lib/access'
 import { rm } from '@/lib/records'
 import { daysUntil, entitlement, getHr, isSensitive, mask, payrollTotal, usedThisYear, yearsOfService } from '@/lib/hr'
-import { AddDocForm, AddLeaveForm, DecideLeave, StaffEditForm } from '../../Forms'
+import { AddDocForm, AddLeaveForm, DecideLeave, LinkAccount, StaffEditForm } from '../../Forms'
+import { supabase } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,6 +26,13 @@ export default async function StaffPage({ params }: { params: Promise<{ id: stri
   const e = entitlement(s.start_date)
   const yrs = yearsOfService(s.start_date)
   const me = [{ id: s.id, name: s.name }]
+
+  // App logins that could belong to this person (their branch, or all for all-branch roles).
+  let accounts: { id: string; label: string }[] = []
+  if (canEdit) {
+    const { data: acc } = await supabase.from('staff').select('id, name, email, branch').eq('active', true).order('name')
+    accounts = (acc ?? []).filter(a => viewer.allBranches || a.branch === viewer.branch).map(a => ({ id: a.id, label: `${a.name} (${a.email})` }))
+  }
 
   return (
     <>
@@ -47,6 +55,11 @@ export default async function StaffPage({ params }: { params: Promise<{ id: stri
           <tr><td>Allowance</td><td>{s.allowance != null ? rm(s.allowance) : '—'}</td></tr>
         </tbody></table>
       )}
+
+      <h2 style={{ margin: '22px 0 6px', fontSize: 17 }}>App login (for clocking in)</h2>
+      {canEdit ? (
+        <p className="cap" style={{ marginTop: 0 }}>Link this person to their app account so the ⏱ Clock in page knows who they are. <LinkAccount staffId={s.id} current={s.account_id ?? null} accounts={accounts} /></p>
+      ) : <p className="cap" style={{ marginTop: 0 }}>{s.account_id ? 'Linked' : 'Not linked'}</p>}
 
       <h2 style={{ margin: '22px 0 6px', fontSize: 17 }}>Leave {new Date().getUTCFullYear()}</h2>
       <p className="cap" style={{ marginTop: 0 }}>

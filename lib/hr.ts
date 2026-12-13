@@ -20,6 +20,20 @@ export type Staff = {
   allowance: number | null
   status: string
   details: Record<string, string>
+  account_id?: string | null
+}
+export type Site = { branch: string; lat: number | null; lng: number | null; radius_m: number; wifi_ips: string[] }
+export type Roster = { id: number; staff_id: number; work_date: string; start_time: string; end_time: string }
+export type Attendance = {
+  id: number
+  staff_id: number
+  work_date: string
+  clock_in: string
+  clock_out: string | null
+  in_check: string
+  out_check: string | null
+  in_distance_m: number | null
+  in_photo: string | null
 }
 export type Leave = {
   id: number
@@ -52,7 +66,46 @@ export type Doc = {
   expiry_date: string | null
   notes: string | null
 }
-export type HrData = { sample: boolean; staff: Staff[]; leave: Leave[]; payroll: Payroll[]; docs: Doc[] }
+export type HrData = {
+  sample: boolean
+  staff: Staff[]
+  leave: Leave[]
+  payroll: Payroll[]
+  docs: Doc[]
+  sites: Site[]
+  roster: Roster[]
+  attendance: Attendance[]
+}
+
+// ---- Malaysia time (UTC+8) helpers ----
+const MY = 8 * 3600_000
+export const myToday = () => new Date(Date.now() + MY).toISOString().slice(0, 10)
+export const myDateOf = (iso: string) => new Date(new Date(iso).getTime() + MY).toISOString().slice(0, 10)
+export const myTimeOf = (iso: string) => new Date(new Date(iso).getTime() + MY).toISOString().slice(11, 16)
+export const addDays = (date: string, n: number) => new Date(new Date(date + 'T00:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10)
+export const mondayOf = (date: string) => {
+  const d = new Date(date + 'T00:00:00Z')
+  return addDays(date, -((d.getUTCDay() + 6) % 7))
+}
+const mins = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0) }
+export const GRACE_MIN = 5
+
+// Late / early against the roster for that day (5-minute grace).
+export function lateness(a: Attendance, shift: Roster | undefined): { lateMin: number; earlyMin: number } {
+  if (!shift) return { lateMin: 0, earlyMin: 0 }
+  const late = mins(myTimeOf(a.clock_in)) - mins(shift.start_time)
+  const early = a.clock_out ? mins(shift.end_time) - mins(myTimeOf(a.clock_out)) : 0
+  return { lateMin: late > GRACE_MIN ? late : 0, earlyMin: early > GRACE_MIN ? early : 0 }
+}
+export const hoursOf = (a: Attendance) =>
+  a.clock_out ? Math.max(0, (new Date(a.clock_out).getTime() - new Date(a.clock_in).getTime()) / 3600_000) : 0
+
+// Metres between two GPS points.
+export function distanceM(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000, r = (x: number) => (x * Math.PI) / 180
+  const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lng2 - lng1) / 2) ** 2
+  return Math.round(2 * R * Math.asin(Math.sqrt(a)))
+}
 
 export const LEAVE_TYPES = ['annual', 'medical', 'emergency', 'unpaid'] as const
 export const DOC_TYPES = ['APC', 'Contract', 'Work permit', 'Other'] as const
@@ -114,20 +167,27 @@ export function daysUntil(date: string | null): number | null {
 // ---- Load everything (or the sample set before the tables exist) ----
 export async function getHr(): Promise<HrData> {
   if (!supabaseConfigured) return sampleData()
-  const [s, l, p, d] = await Promise.all([
+  const since = addDays(myToday(), -62) // attendance + roster: last ~2 months is plenty for the screens
+  const [s, l, p, d, si, ro, at] = await Promise.all([
     supabase.from('hr_staff').select('*').order('name'),
     supabase.from('hr_leave').select('*').order('start_date', { ascending: false }),
     supabase.from('hr_payroll').select('*').order('month', { ascending: false }),
     supabase.from('hr_documents').select('*').order('expiry_date', { ascending: true }),
+    supabase.from('hr_sites').select('*'),
+    supabase.from('hr_roster').select('*').gte('work_date', since),
+    supabase.from('hr_attendance').select('id, staff_id, work_date, clock_in, clock_out, in_check, out_check, in_distance_m, in_photo').gte('work_date', since).order('clock_in', { ascending: false }),
   ])
   // Tables not created yet (go-live not approved) -> preview with sample people.
-  if (s.error || l.error || p.error || d.error) return sampleData()
+  if (s.error || l.error || p.error || d.error || si.error || ro.error || at.error) return sampleData()
   return {
     sample: false,
     staff: (s.data ?? []).map(r => ({ ...r, details: r.details ?? {} })) as Staff[],
     leave: (l.data ?? []) as Leave[],
     payroll: (p.data ?? []) as Payroll[],
     docs: (d.data ?? []) as Doc[],
+    sites: (si.data ?? []) as Site[],
+    roster: (ro.data ?? []) as Roster[],
+    attendance: (at.data ?? []) as Attendance[],
   }
 }
 
@@ -177,5 +237,31 @@ function sampleData(): HrData {
     { id: 3, staff_id: 5, doc_type: 'Contract', ref_no: null, expiry_date: iso(-5), notes: null },
     { id: 4, staff_id: 6, doc_type: 'Other', ref_no: null, expiry_date: iso(200), notes: 'First aid cert' },
   ]
-  return { sample: true, staff, leave, payroll, docs }
+  // A roster for this week (Mon–Sat 10:00–19:00, KL 09:00–18:00) and some punches.
+  const today = myToday()
+  const mon = mondayOf(today)
+  const roster: Roster[] = []
+  let rid = 1
+  for (const s of staff) for (let i = 0; i < 6; i++) {
+    if (s.employment_type === 'Part time' && i % 2) continue
+    const kl = s.branch === 'KL'
+    roster.push({ id: rid++, staff_id: s.id, work_date: addDays(mon, i), start_time: kl ? '09:00' : '10:00', end_time: kl ? '18:00' : '19:00' })
+  }
+  const at = (date: string, hhmm: string) => new Date(date + 'T' + hhmm + ':00+08:00').toISOString()
+  const yest = addDays(today, -1)
+  const attendance: Attendance[] = [
+    { id: 1, staff_id: 1, work_date: today, clock_in: at(today, '09:56'), clock_out: null, in_check: 'gps', out_check: null, in_distance_m: 32, in_photo: null },
+    { id: 2, staff_id: 2, work_date: today, clock_in: at(today, '10:14'), clock_out: null, in_check: 'wifi', out_check: null, in_distance_m: null, in_photo: null },
+    { id: 3, staff_id: 3, work_date: today, clock_in: at(today, '09:48'), clock_out: null, in_check: 'selfie', out_check: null, in_distance_m: 820, in_photo: null },
+    { id: 4, staff_id: 5, work_date: today, clock_in: at(today, '08:55'), clock_out: null, in_check: 'gps', out_check: null, in_distance_m: 15, in_photo: null },
+    { id: 5, staff_id: 1, work_date: yest, clock_in: at(yest, '09:58'), clock_out: at(yest, '19:03'), in_check: 'gps', out_check: 'gps', in_distance_m: 20, in_photo: null },
+    { id: 6, staff_id: 2, work_date: yest, clock_in: at(yest, '10:22'), clock_out: at(yest, '18:30'), in_check: 'gps', out_check: 'gps', in_distance_m: 41, in_photo: null },
+    { id: 7, staff_id: 3, work_date: yest, clock_in: at(yest, '09:50'), clock_out: at(yest, '19:10'), in_check: 'wifi', out_check: 'wifi', in_distance_m: null, in_photo: null },
+    { id: 8, staff_id: 5, work_date: yest, clock_in: at(yest, '09:01'), clock_out: at(yest, '18:05'), in_check: 'gps', out_check: 'gps', in_distance_m: 12, in_photo: null },
+  ]
+  const sites: Site[] = [
+    { branch: 'CHERAS', lat: 3.0806, lng: 101.7587, radius_m: 150, wifi_ips: ['203.0.113.10'] },
+    { branch: 'KL', lat: 3.1062, lng: 101.6866, radius_m: 150, wifi_ips: [] },
+  ]
+  return { sample: true, staff, leave, payroll, docs, sites, roster, attendance }
 }

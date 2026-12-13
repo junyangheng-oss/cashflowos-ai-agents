@@ -88,6 +88,7 @@ export function effectiveLevel(v: Pick<Viewer, 'perms' | 'isAdmin'>, tab: TabKey
 // Hrefs of the tabs this person may open (Admin last, for admins).
 export function allowedHrefs(v: Pick<Viewer, 'perms' | 'isAdmin'>): string[] {
   const hrefs: string[] = TAB_DEFS.filter(t => effectiveLevel(v, t.key) !== 'hidden').map(t => t.href)
+  hrefs.push('/clock') // everyone can clock in/out
   if (v.isAdmin) hrefs.push('/admin')
   return hrefs
 }

@@ -6,13 +6,15 @@ import Stat from '@/app/_components/Stat'
 import { requireTab, scopeRows } from '@/lib/auth'
 import { BRANCHES, branchName } from '@/lib/access'
 import { rm } from '@/lib/records'
-import { daysUntil, entitlement, getHr, payrollTotal, usedThisYear, type Staff } from '@/lib/hr'
-import { AddDocForm, AddLeaveForm, AddStaffForm, DecideLeave, DeleteDoc, PayrollForm } from './Forms'
+import { addDays, daysUntil, entitlement, getHr, hoursOf, lateness, mondayOf, myTimeOf, myToday, payrollTotal, usedThisYear, type Staff } from '@/lib/hr'
+import { AddDocForm, AddLeaveForm, AddStaffForm, DecideLeave, DeleteDoc, PayrollForm, RosterGrid, SiteSetup } from './Forms'
 
 export const dynamic = 'force-dynamic'
 
 const SECTIONS = [
   { key: 'staff', label: '👥 Staff' },
+  { key: 'attendance', label: '⏱ Attendance' },
+  { key: 'roster', label: '🗓 Roster' },
   { key: 'leave', label: '🌴 Leave' },
   { key: 'payroll', label: '💵 Payroll' },
   { key: 'docs', label: '📄 Documents' },
@@ -28,7 +30,7 @@ const expiryPill = (d: number | null) =>
   : d <= 60 ? <span className="pill pending">{d} days left</span>
   : <span className="pill done">{d} days left</span>
 
-export default async function HR({ searchParams }: { searchParams: Promise<{ s?: string; m?: string }> }) {
+export default async function HR({ searchParams }: { searchParams: Promise<{ s?: string; m?: string; d?: string; w?: string; b?: string }> }) {
   const { viewer, level } = await requireTab('hr')
   const canEdit = level === 'edit'
   const sp = await searchParams
@@ -54,6 +56,31 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
   const payTotal = monthPay.reduce((s, p) => s + payrollTotal(p), 0)
   const expiring = docs.filter(d => { const n = daysUntil(d.expiry_date); return n != null && n <= 60 })
 
+  // ---- Attendance + roster ----
+  const roster = data.roster.filter(r => ids.has(r.staff_id))
+  const attendance = data.attendance.filter(a => ids.has(a.staff_id))
+  const myDay = myToday()
+  const day = sp.d && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? sp.d : myDay
+  const shiftOf = (staffId: number, date: string) => roster.find(r => r.staff_id === staffId && r.work_date === date)
+  const inNow = attendance.filter(a => !a.clock_out && a.work_date >= addDays(myDay, -1))
+  const nowMin = Number(new Date(Date.now() + 8 * 3600_000).toISOString().slice(11, 13)) * 60 + Number(new Date(Date.now() + 8 * 3600_000).toISOString().slice(14, 16))
+  const dayRows = active.map(s => {
+    const shift = shiftOf(s.id, day)
+    const punch = attendance.find(a => a.staff_id === s.id && a.work_date === day)
+    const started = day < myDay || (day === myDay && shift && nowMin > Number(shift.start_time.slice(0, 2)) * 60 + Number(shift.start_time.slice(3, 5)) + 5)
+    const l = punch ? lateness(punch, shift) : { lateMin: 0, earlyMin: 0 }
+    return { s, shift, punch, missed: !!shift && !punch && !!started, ...l }
+  }).filter(r => r.shift || r.punch)
+  const lateToday = dayRows.filter(r => r.lateMin || r.missed).length
+  const curMonth = myDay.slice(0, 7)
+  const monthHours = (staffId: number, m: string) => attendance.filter(a => a.staff_id === staffId && a.work_date.startsWith(m)).reduce((t, a) => t + hoursOf(a), 0)
+  const week = sp.w && /^\d{4}-\d{2}-\d{2}$/.test(sp.w) ? mondayOf(sp.w) : mondayOf(myDay)
+  const weekDays = Array.from({ length: 7 }, (_, i) => { const d = addDays(week, i); return { date: d, label: new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) } })
+  const rosterBranch = sp.b && myBranches.includes(sp.b) ? sp.b : (myBranches.find(b => active.some(s => s.branch === b)) ?? myBranches[0])
+  const rosterPeople = active.filter(s => s.branch === rosterBranch)
+  const rosterInitial: Record<string, string> = {}
+  for (const r of roster) if (r.work_date >= week && r.work_date <= addDays(week, 6)) rosterInitial[`${r.staff_id}|${r.work_date}`] = `${r.start_time}-${r.end_time}`
+
   // Staff grouped by branch (usual order), active first.
   const groups = BRANCHES.map(b => ({
     code: b.code, name: b.name,
@@ -76,6 +103,8 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
 
       <div className="grid">
         <Stat label="Active staff" value={active.length} href="/hr?s=staff" />
+        <Stat label="Clocked in now" value={inNow.length} href="/hr?s=attendance" />
+        <Stat label="Late / missed today" value={lateToday} yes={lateToday > 0} href="/hr?s=attendance" />
         <Stat label="On leave today" value={onLeaveToday} href="/hr?s=leave" />
         <Stat label="Leave waiting for OK" value={pendingLeave.length} yes={pendingLeave.length > 0} href="/hr?s=leave" />
         <Stat label={`Payroll cost · ${monthLabel(month)}`} value={rm(payTotal)} href={`/hr?s=payroll&m=${month}`} />
@@ -117,6 +146,115 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
               </table>
             </details>
           ))}
+        </>
+      ) : null}
+
+      {section === 'attendance' ? (
+        <>
+          <h2 style={{ margin: '18px 0 10px', fontSize: 17 }}>🟢 In now</h2>
+          {inNow.length ? (
+            <table className="tbl">
+              <thead><tr><th>Staff</th><th>Branch</th><th>Since</th><th>Checked by</th></tr></thead>
+              <tbody>
+                {inNow.map(a => {
+                  const s = byId.get(a.staff_id)
+                  return (
+                    <tr key={a.id}>
+                      <td data-label="Staff">{s?.name}</td>
+                      <td data-label="Branch">{branchName(s?.branch)}</td>
+                      <td data-label="Since">{myTimeOf(a.clock_in)}</td>
+                      <td data-label="Checked by">{a.in_check === 'gps' ? `📍 GPS ${a.in_distance_m ?? ''}m` : a.in_check === 'wifi' ? '📶 Clinic Wi-Fi' : a.in_photo && !data.sample ? <a href={`/hr/selfie/${a.id}`} target="_blank">📸 Selfie</a> : '📸 Selfie'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          ) : <div className="empty">Nobody is clocked in right now.</div>}
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '22px 0 10px', flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: 17 }}>📋 {day === myDay ? 'Today' : day}</h2>
+            <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={`/hr?s=attendance&d=${addDays(day, -1)}`}>← Previous day</Link>
+            {day < myDay ? <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={`/hr?s=attendance&d=${addDays(day, 1)}`}>Next day →</Link> : null}
+          </div>
+          {dayRows.length ? (
+            <table className="tbl">
+              <thead><tr><th>Staff</th><th>Branch</th><th>Shift</th><th>In</th><th>Out</th><th>Hours</th><th>Flag</th></tr></thead>
+              <tbody>
+                {dayRows.map(r => (
+                  <tr key={r.s.id}>
+                    <td data-label="Staff">{r.s.name}</td>
+                    <td data-label="Branch">{branchName(r.s.branch)}</td>
+                    <td data-label="Shift">{r.shift ? `${r.shift.start_time}–${r.shift.end_time}` : <span style={{ color: 'var(--ink-soft)' }}>not rostered</span>}</td>
+                    <td data-label="In">{r.punch ? myTimeOf(r.punch.clock_in) : '—'}</td>
+                    <td data-label="Out">{r.punch?.clock_out ? myTimeOf(r.punch.clock_out) : '—'}</td>
+                    <td data-label="Hours">{r.punch?.clock_out ? hoursOf(r.punch).toFixed(1) : '—'}</td>
+                    <td data-label="Flag">
+                      {r.missed ? <span className="pill expired">no clock-in</span> : null}
+                      {r.lateMin ? <span className="pill overdue">late {r.lateMin}m</span> : null}
+                      {r.earlyMin ? <span className="pill pending" style={{ marginLeft: 4 }}>left {r.earlyMin}m early</span> : null}
+                      {r.punch && !r.lateMin && !r.earlyMin ? <span className="pill done">on time</span> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <div className="empty">Nobody rostered or clocked in on this day.</div>}
+
+          <h2 style={{ margin: '22px 0 10px', fontSize: 17 }}>⏳ Hours · {monthLabel(curMonth)}</h2>
+          <table className="tbl">
+            <thead><tr><th>Staff</th><th>Branch</th><th>Days worked</th><th>Hours</th><th>Late</th></tr></thead>
+            <tbody>
+              {active.map(s => {
+                const mine = attendance.filter(a => a.staff_id === s.id && a.work_date.startsWith(curMonth))
+                const late = mine.filter(a => lateness(a, shiftOf(s.id, a.work_date)).lateMin > 0).length
+                return (
+                  <tr key={s.id}>
+                    <td data-label="Staff">{s.name}</td>
+                    <td data-label="Branch">{branchName(s.branch)}</td>
+                    <td data-label="Days worked">{new Set(mine.map(a => a.work_date)).size}</td>
+                    <td data-label="Hours"><b>{monthHours(s.id, curMonth).toFixed(1)}</b></td>
+                    <td data-label="Late">{late ? <span className="pill overdue">{late}×</span> : '0'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+
+          {canEdit ? (
+            <>
+              <h2 style={{ margin: '22px 0 6px', fontSize: 17 }}>⚙️ Clinic clock-in setup</h2>
+              <p className="cap" style={{ marginTop: 0 }}>
+                Do this once per clinic, <b>standing inside the clinic</b>: press 📍 to save its location, and while on the clinic Wi-Fi press 📶.
+                Staff then pass if they're on that Wi-Fi <i>or</i> within the radius; otherwise the app asks them for a selfie.
+              </p>
+              <table className="tbl">
+                <thead><tr><th>Clinic</th><th>Location</th><th>Radius</th><th>Wi-Fi</th><th>Set up</th></tr></thead>
+                <tbody>
+                  {BRANCHES.filter(b => myBranches.includes(b.code)).map(b => (
+                    <SiteSetup key={b.code} branch={b.code} name={b.name} site={data.sites.find(x => x.branch === b.code) ?? null} />
+                  ))}
+                </tbody>
+              </table>
+            </>
+          ) : null}
+        </>
+      ) : null}
+
+      {section === 'roster' ? (
+        <>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0', flexWrap: 'wrap' }}>
+            {BRANCHES.filter(b => myBranches.includes(b.code)).map(b => (
+              <Link key={b.code} href={`/hr?s=roster&b=${b.code}&w=${week}`} className={`btn ${b.code === rosterBranch ? '' : 'ghost'} mini-btn`} style={{ textDecoration: 'none' }}>{b.name}</Link>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '0 0 10px', flexWrap: 'wrap' }}>
+            <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={`/hr?s=roster&b=${rosterBranch}&w=${addDays(week, -7)}`}>← Previous week</Link>
+            <b>Week of {weekDays[0].label}</b>
+            <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={`/hr?s=roster&b=${rosterBranch}&w=${addDays(week, 7)}`}>Next week →</Link>
+          </div>
+          {rosterPeople.length ? (
+            <RosterGrid key={`${rosterBranch}-${week}`} branch={rosterBranch} days={weekDays} people={rosterPeople.map(s => ({ id: s.id, name: s.name }))} initial={rosterInitial} canEdit={canEdit} />
+          ) : <div className="empty">No active staff in this branch.</div>}
         </>
       ) : null}
 
@@ -224,7 +362,7 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
           </table>
           <h2 style={{ margin: '22px 0 10px', fontSize: 17 }}>Per person</h2>
           <table className="tbl">
-            <thead><tr><th>Staff</th><th>Branch</th><th>Basic</th><th>Allowance</th><th>Commission</th><th>EPF</th><th>SOCSO</th><th>EIS</th><th>Total</th></tr></thead>
+            <thead><tr><th>Staff</th><th>Branch</th><th>Hours worked</th><th>Basic</th><th>Allowance</th><th>Commission</th><th>EPF</th><th>SOCSO</th><th>EIS</th><th>Total</th></tr></thead>
             <tbody>
               {monthPay.map(p => {
                 const s = byId.get(p.staff_id) as Staff | undefined
@@ -232,6 +370,7 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
                   <tr key={p.id}>
                     <td data-label="Staff">{s?.name}</td>
                     <td data-label="Branch">{branchName(s?.branch)}</td>
+                    <td data-label="Hours worked">{monthHours(p.staff_id, month).toFixed(1)}</td>
                     <td data-label="Basic">{rm(p.basic)}</td>
                     <td data-label="Allowance">{rm(p.allowance)}</td>
                     <td data-label="Commission">{rm(p.commission)}</td>

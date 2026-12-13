@@ -57,10 +57,57 @@ create table if not exists public.hr_documents (
   created_at   timestamptz not null default now()
 );
 
+-- ---- Clock in / out ----
+-- Which app login belongs to which staff member (so they can clock themselves in).
+alter table public.hr_staff add column if not exists account_id uuid unique references public.staff(id) on delete set null;
+
+-- Each clinic's location + Wi-Fi, set once by a manager standing in the clinic.
+create table if not exists public.hr_sites (
+  branch     text primary key,
+  lat        double precision,
+  lng        double precision,
+  radius_m   int not null default 150,
+  wifi_ips   text[] not null default '{}',
+  updated_at timestamptz not null default now()
+);
+
+-- Weekly roster: one row per person per day they work.
+create table if not exists public.hr_roster (
+  id          bigserial primary key,
+  staff_id    bigint not null references public.hr_staff(id) on delete cascade,
+  work_date   date not null,
+  start_time  text not null,                   -- HH:MM (Malaysia time)
+  end_time    text not null,
+  unique (staff_id, work_date)
+);
+
+-- Clock-ins. check = how the clock-in was verified: gps | wifi | selfie.
+create table if not exists public.hr_attendance (
+  id          bigserial primary key,
+  staff_id    bigint not null references public.hr_staff(id) on delete cascade,
+  work_date   date not null,                   -- Malaysia date of the clock-in
+  clock_in    timestamptz not null,
+  clock_out   timestamptz,
+  in_check    text not null,
+  out_check   text,
+  in_lat      double precision,
+  in_lng      double precision,
+  in_distance_m int,
+  in_ip       text,
+  in_photo    text,                            -- storage path in bucket hr-selfies
+  out_photo   text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists hr_attendance_day on public.hr_attendance (work_date);
+
+-- Private bucket for clock-in selfies (only the server can read them).
+insert into storage.buckets (id, name, public) values ('hr-selfies', 'hr-selfies', false)
+on conflict (id) do nothing;
+
 do $$
 declare t text;
 begin
-  foreach t in array array['hr_staff','hr_leave','hr_payroll','hr_documents'] loop
+  foreach t in array array['hr_staff','hr_leave','hr_payroll','hr_documents','hr_sites','hr_roster','hr_attendance'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select, insert, update, delete on public.%I to service_role', t);

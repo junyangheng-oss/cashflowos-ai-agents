@@ -112,9 +112,33 @@ export async function composeBrief(opts: { today: string; test?: boolean; synced
       supabase.from('hr_documents').select('id', { count: 'exact', head: true }).lte('expiry_date', soon),
       supabase.from('hr_leave').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     ])
-    if (!d.error && !l.error && ((d.count ?? 0) > 0 || (l.count ?? 0) > 0)) {
-      message += `\n\n<b>HR</b>\n📄 ${d.count ?? 0} document(s) expired or expiring within 30 days · 🌴 ${l.count ?? 0} leave request(s) waiting`
+    // Yesterday's attendance vs roster (Malaysia date): late arrivals and no-shows.
+    const yday = new Date(Date.now() + 8 * 3600_000 - 86400000).toISOString().slice(0, 10)
+    const [ro, at] = await Promise.all([
+      supabase.from('hr_roster').select('staff_id, start_time').eq('work_date', yday),
+      supabase.from('hr_attendance').select('staff_id, clock_in').eq('work_date', yday),
+    ])
+    let att = ''
+    if (!ro.error && !at.error && (ro.data ?? []).length) {
+      const first = new Map<number, string>()
+      for (const a of at.data ?? []) {
+        const t = new Date(new Date(a.clock_in).getTime() + 8 * 3600_000).toISOString().slice(11, 16)
+        if (!first.has(a.staff_id) || t < first.get(a.staff_id)!) first.set(a.staff_id, t)
+      }
+      const m = (x: string) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5))
+      let late = 0, missed = 0
+      for (const r of ro.data ?? []) {
+        const t = first.get(r.staff_id)
+        if (!t) missed++
+        else if (m(t) - m(r.start_time) > 5) late++
+      }
+      att = `⏱ Yesterday: ${late} late · ${missed} rostered but never clocked in`
     }
+    const hrBits = [
+      (d.count ?? 0) > 0 || (l.count ?? 0) > 0 ? `📄 ${d.count ?? 0} document(s) expired or expiring within 30 days · 🌴 ${l.count ?? 0} leave request(s) waiting` : '',
+      att,
+    ].filter(Boolean)
+    if (!d.error && !l.error && hrBits.length) message += `\n\n<b>HR</b>\n${hrBits.join('\n')}`
   }
 
   const plain = message

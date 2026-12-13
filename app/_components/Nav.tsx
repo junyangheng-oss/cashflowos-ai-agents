@@ -24,6 +24,7 @@ export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[
     { href: '/tasks', label: 'Tasks' },
   ] },
   { label: 'People', tabs: [
+    { href: '/clock', label: 'Clock in' },
     { href: '/hr', label: 'HR' },
   ] },
   { label: 'Robot', tabs: [

@@ -5,7 +5,7 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { BRANCHES } from '@/lib/access'
-import { addDoc, addLeave, addStaff, decideLeave, deleteDoc, savePayroll, updateStaff } from './actions'
+import { addDoc, addLeave, addSiteWifi, addStaff, clearSiteWifi, decideLeave, deleteDoc, linkAccount, saveRoster, saveSiteLocation, savePayroll, updateStaff } from './actions'
 
 type Opt = { id: number; name: string }
 type Res = { ok: boolean; message: string }
@@ -206,6 +206,101 @@ export function DeleteDoc({ id }: { id: number }) {
   return (
     <span className="rowedit">
       <button className="btn ghost mini-btn" disabled={pending} onClick={() => { if (confirm('Remove this document record?')) run(() => deleteDoc(id)) }}>Remove</button>
+      {msg ? <span className="rowedit-msg">{msg}</span> : null}
+    </span>
+  )
+}
+
+// ---- Clock-in setup for one clinic: GPS point + Wi-Fi ----
+export function SiteSetup({ branch, name, site }: { branch: string; name: string; site: { lat: number | null; lng: number | null; radius_m: number; wifi_ips: string[] } | null }) {
+  const { msg, pending, run } = useSave()
+  const [radius, setRadius] = useState(String(site?.radius_m ?? 150))
+  const useLocation = () =>
+    navigator.geolocation.getCurrentPosition(
+      p => run(() => saveSiteLocation(branch, p.coords.latitude, p.coords.longitude, Number(radius))),
+      () => alert('Location blocked — allow location for this site in your browser, then try again.'),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    )
+  return (
+    <tr>
+      <td data-label="Clinic"><b>{name}</b></td>
+      <td data-label="Location">{site?.lat != null ? <span className="pill done">set</span> : <span className="pill pending">not set</span>}</td>
+      <td data-label="Radius"><input className="mini" value={radius} onChange={e => setRadius(e.target.value)} style={{ width: 60 }} /> m</td>
+      <td data-label="Wi-Fi">{site?.wifi_ips?.length ? `${site.wifi_ips.length} saved` : <span className="pill pending">none</span>}</td>
+      <td data-label="Set up">
+        <span className="rowedit">
+          <button className="btn mini-btn" disabled={pending} onClick={useLocation}>📍 Use my location</button>
+          <button className="btn ghost mini-btn" disabled={pending} onClick={() => run(() => addSiteWifi(branch))}>📶 Use this Wi-Fi</button>
+          {site?.wifi_ips?.length ? <button className="btn ghost mini-btn" disabled={pending} onClick={() => run(() => clearSiteWifi(branch))}>Clear Wi-Fi</button> : null}
+          {msg ? <span className="rowedit-msg">{msg}</span> : null}
+        </span>
+      </td>
+    </tr>
+  )
+}
+
+// ---- Weekly roster grid for one branch ----
+export function RosterGrid({ branch, days, people, initial, canEdit }: {
+  branch: string
+  days: { date: string; label: string }[]
+  people: { id: number; name: string }[]
+  initial: Record<string, string> // "staffId|date" -> "10:00-19:00"
+  canEdit: boolean
+}) {
+  const { msg, pending, run } = useSave()
+  const [cells, setCells] = useState<Record<string, string>>(initial)
+  const key = (id: number, d: string) => `${id}|${d}`
+  const fillRow = (id: number) => {
+    const first = days.map(d => cells[key(id, d.date)]).find(v => v && v.trim())
+    if (!first) return
+    const next = { ...cells }
+    days.slice(0, 6).forEach(d => { if (!next[key(id, d.date)]) next[key(id, d.date)] = first })
+    setCells(next)
+  }
+  const save = () => run(() => saveRoster(branch, people.flatMap(p => days.map(d => ({ staff_id: p.id, date: d.date, value: cells[key(p.id, d.date)] || '' })))))
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table className="tbl" style={{ minWidth: 760 }}>
+        <thead><tr><th>Staff</th>{days.map(d => <th key={d.date}>{d.label}</th>)}{canEdit ? <th></th> : null}</tr></thead>
+        <tbody>
+          {people.map(p => (
+            <tr key={p.id}>
+              <td data-label="Staff">{p.name}</td>
+              {days.map(d => (
+                <td key={d.date} data-label={d.label}>
+                  {canEdit ? (
+                    <input className="mini" value={cells[key(p.id, d.date)] || ''} placeholder="off" style={{ width: 92 }}
+                      onChange={e => setCells({ ...cells, [key(p.id, d.date)]: e.target.value })} />
+                  ) : (cells[key(p.id, d.date)] || <span style={{ color: 'var(--ink-soft)' }}>off</span>)}
+                </td>
+              ))}
+              {canEdit ? <td><button className="btn ghost mini-btn" title="Copy the first shift to the empty Mon–Sat cells" onClick={() => fillRow(p.id)}>Fill Mon–Sat</button></td> : null}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {canEdit ? (
+        <div className="rowedit" style={{ marginTop: 8 }}>
+          <button className="btn mini-btn" disabled={pending} onClick={save}>Save roster</button>
+          <span className="rowedit-msg">Type shifts like 10:00-19:00. Blank = off.</span>
+          {msg ? <span className="rowedit-msg">{msg}</span> : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+// ---- Link a staff member to their app login ----
+export function LinkAccount({ staffId, current, accounts }: { staffId: number; current: string | null; accounts: { id: string; label: string }[] }) {
+  const { msg, pending, run } = useSave()
+  const [v, setV] = useState(current ?? '')
+  return (
+    <span className="rowedit">
+      <select className="mini" value={v} onChange={e => setV(e.target.value)}>
+        <option value="">— not linked —</option>
+        {accounts.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
+      </select>
+      <button className="btn mini-btn" disabled={pending || v === (current ?? '')} onClick={() => run(() => linkAccount(staffId, v || null))}>Save</button>
       {msg ? <span className="rowedit-msg">{msg}</span> : null}
     </span>
   )

@@ -10,6 +10,7 @@ import MoreSheet, { type MoreTab } from './MoreSheet'
 //    list in sync with Nav.tsx.
 const ALL: MoreTab[] = [
   { href: '/', label: 'Dashboard', ico: '🏠' },
+  { href: '/clock', label: 'Clock in', ico: '⏱' },
   { href: '/cash-in', label: 'Cash In', ico: '💰' },
   { href: '/cash-out', label: 'Cash Out', ico: '🧾' },
   { href: '/approvals', label: 'Approvals', ico: '🙋' },

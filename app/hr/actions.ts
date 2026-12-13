@@ -122,3 +122,79 @@ export async function deleteDoc(id: number): Promise<Res> {
   const { error } = await supabase.from('hr_documents').delete().eq('id', id)
   return error ? { ok: false, message: error.message } : done('✓ Removed')
 }
+
+// ---------------- Clock-in setup, roster, login link ----------------
+
+async function siteGuard(branch: string) {
+  const g = await guard()
+  if ('err' in g) return g
+  if (!BRANCH_CODES.includes(branch)) return { err: 'Unknown branch.' } as const
+  if (!canSeeBranch(g.viewer, branch)) return { err: "That isn't your branch." } as const
+  return g
+}
+
+// Stand inside the clinic and press "Use my location" — saves the clinic's GPS point.
+export async function saveSiteLocation(branch: string, lat: number, lng: number, radius_m?: number): Promise<Res> {
+  const g = await siteGuard(branch)
+  if ('err' in g) return { ok: false, message: g.err! }
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return { ok: false, message: 'Location not available — allow location and try again.' }
+  const r = Math.min(1000, Math.max(50, Math.round(Number(radius_m) || 150)))
+  const { error } = await supabase.from('hr_sites').upsert({ branch, lat, lng, radius_m: r, updated_at: new Date().toISOString() }, { onConflict: 'branch' })
+  return error ? { ok: false, message: error.message } : done('✓ Clinic location saved')
+}
+
+// Connected to the clinic Wi-Fi? Press "Use this Wi-Fi" — saves its internet address.
+export async function addSiteWifi(branch: string): Promise<Res> {
+  const g = await siteGuard(branch)
+  if ('err' in g) return { ok: false, message: g.err! }
+  const { headers } = await import('next/headers')
+  const h = await headers()
+  const ip = (h.get('x-real-ip') || h.get('x-forwarded-for') || '').split(',')[0].trim()
+  if (!ip) return { ok: false, message: "Couldn't read this network's address." }
+  const { data } = await supabase.from('hr_sites').select('wifi_ips').eq('branch', branch).maybeSingle()
+  const ips = Array.from(new Set([...(data?.wifi_ips ?? []), ip])).slice(-5)
+  const { error } = await supabase.from('hr_sites').upsert({ branch, wifi_ips: ips, updated_at: new Date().toISOString() }, { onConflict: 'branch' })
+  return error ? { ok: false, message: error.message } : done(`✓ Saved this Wi-Fi (${ip})`)
+}
+
+export async function clearSiteWifi(branch: string): Promise<Res> {
+  const g = await siteGuard(branch)
+  if ('err' in g) return { ok: false, message: g.err! }
+  const { error } = await supabase.from('hr_sites').upsert({ branch, wifi_ips: [], updated_at: new Date().toISOString() }, { onConflict: 'branch' })
+  return error ? { ok: false, message: error.message } : done('✓ Wi-Fi list cleared')
+}
+
+// Save one week's roster for a branch. cells: "10:00-19:00" or "" (off).
+export async function saveRoster(branch: string, cells: { staff_id: number; date: string; value: string }[]): Promise<Res> {
+  const g = await siteGuard(branch)
+  if ('err' in g) return { ok: false, message: g.err! }
+  const ids = Array.from(new Set(cells.map(c => c.staff_id)))
+  const { data: mine } = await supabase.from('hr_staff').select('id').in('id', ids).eq('branch', branch)
+  const allowed = new Set((mine ?? []).map(m => m.id))
+  const ok = cells.filter(c => allowed.has(c.staff_id) && isDate(c.date))
+  const bad = ok.find(c => c.value.trim() && !/^\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}$/.test(c.value.trim()))
+  if (bad) return { ok: false, message: `"${bad.value}" isn't a shift. Use e.g. 10:00-19:00, or leave blank for off.` }
+  const pad = (t: string) => t.trim().padStart(5, '0')
+  const dates = Array.from(new Set(ok.map(c => c.date)))
+  const del = await supabase.from('hr_roster').delete().in('staff_id', [...allowed]).in('work_date', dates)
+  if (del.error) return { ok: false, message: del.error.message }
+  const rows = ok.filter(c => c.value.trim()).map(c => {
+    const [a, b] = c.value.split('-')
+    return { staff_id: c.staff_id, work_date: c.date, start_time: pad(a), end_time: pad(b) }
+  })
+  if (rows.length) {
+    const { error } = await supabase.from('hr_roster').insert(rows)
+    if (error) return { ok: false, message: error.message }
+  }
+  return done(`✓ Roster saved (${rows.length} shifts)`)
+}
+
+// Link a staff member to their app login, so they can clock themselves in.
+export async function linkAccount(staffId: number, accountId: string | null): Promise<Res> {
+  const g = await guard(staffId)
+  if ('err' in g) return { ok: false, message: g.err! }
+  if (accountId && !/^[0-9a-f-]{36}$/i.test(accountId)) return { ok: false, message: 'Pick a login.' }
+  if (accountId) await supabase.from('hr_staff').update({ account_id: null }).eq('account_id', accountId)
+  const { error } = await supabase.from('hr_staff').update({ account_id: accountId }).eq('id', staffId)
+  return error ? { ok: false, message: error.message } : done(accountId ? '✓ Login linked' : '✓ Login unlinked')
+}
