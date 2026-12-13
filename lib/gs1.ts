@@ -5,6 +5,12 @@
 // also holds the batch and expiry, e.g. "(01)09555000000031(17)270630(10)LD2291".
 // parseScan() pulls those out so stock-in can fill batch + expiry automatically.
 
+// Our own codes: every item has one, "SM" + its number (SM00006). Printed as a Code 128
+// label, or inside a DataMatrix batch label as GS1 company-internal AI (91):
+//   (91)SM00006(17)270630(10)LD2291
+export const internalCode = (id: number) => `SM${String(id).padStart(5, '0')}`
+export const internalId = (code: string) => (/^SM\d{5,}$/i.test(code) ? Number(code.slice(2)) : null)
+
 export type Scan = { raw: string; keys: string[]; gtin?: string; batch?: string; expiry?: string; serial?: string }
 
 const GS = '\u001d'
@@ -31,7 +37,7 @@ function parseGs1(s: string): Record<string, string> | null {
   }
   // Raw form: AIs packed together, variable-length fields end with a GS character.
   let t = s.replace(/^\]([CdQe])\d/, '') // symbology prefix some scanners add
-  if (!/^(01|02|00)\d/.test(t)) return null
+  if (!/^(01|02|00|91)/.test(t)) return null
   const out: Record<string, string> = {}
   while (t.length >= 2) {
     const ai2 = t.slice(0, 2)
@@ -45,7 +51,7 @@ function parseGs1(s: string): Record<string, string> | null {
     } else break // an AI we don't need; stop safely
     if (t.startsWith(GS)) t = t.slice(1)
   }
-  return out['01'] || out['02'] ? out : null
+  return out['01'] || out['02'] || out['91'] ? out : null
 }
 
 export function parseScan(input: string): Scan {
@@ -60,6 +66,7 @@ export function parseScan(input: string): Scan {
     scan.serial = g['21'] || undefined
     scan.expiry = g['17'] ? yymmdd(g['17']) : undefined
     if (gtin) keys.add(gtin)
+    if (g['91']) keys.add(g['91'].trim())
   }
   // The same product may be printed as GTIN-14, EAN-13 or UPC-12: match all of them.
   for (const k of Array.from(keys)) {
@@ -77,7 +84,11 @@ export function parseScan(input: string): Scan {
 // The code worth saving on an item: the GTIN when there is one, else what was scanned.
 export const codeToSave = (s: Scan) => s.gtin ?? s.raw
 
-export function findItem<T extends { barcodes: string[]; sku: string | null }>(items: T[], s: Scan): T | undefined {
+export function findItem<T extends { id: number; barcodes: string[]; sku: string | null }>(items: T[], s: Scan): T | undefined {
+  for (const k of s.keys) {
+    const id = internalId(k)
+    if (id != null) { const hit = items.find(i => i.id === id); if (hit) return hit }
+  }
   const norm = (c: string) => (/^\d{8,14}$/.test(c) ? c.replace(/^0+/, '') : c.toLowerCase())
   const want = new Set(s.keys.map(norm))
   return items.find(i => i.barcodes.some(b => want.has(norm(b))) || (i.sku ? want.has(norm(i.sku)) : false))

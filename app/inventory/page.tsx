@@ -7,6 +7,7 @@ import { requireTab } from '@/lib/auth'
 import { BRANCHES, branchName } from '@/lib/access'
 import { rm } from '@/lib/records'
 import { alerts, carries, daysTo, getInv, minFor, myToday, nextExpiry, onHand, stockState, type Item } from '@/lib/inventory'
+import { internalCode } from '@/lib/gs1'
 import { EXPIRY_WARN_DAYS, INV_CATEGORIES, MOVE_LABEL, PO_STATUS, catLabel, poNo } from '@/lib/inv-types'
 import { AssetForm, CountForm, Fold, ItemForm, LevelInput, PoActions, PoForm, ReceiveForm, ServicedButton, SupplierForm, TransferForm, UseForm, type ItemOpt } from './Forms'
 
@@ -97,7 +98,8 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
         <Stat label="Equipment service due ≤30d" value={a.serviceDue.length} yes={a.serviceDue.length > 0} href={link({ s: 'equipment' })} />
       </div>
 
-      <Link href={`/inventory/scan${pick ? `?b=${pick}` : ''}`} className="btn" style={{ textDecoration: 'none', display: 'inline-block', marginTop: 4 }}>📷 Scan barcode — stock in / out</Link>
+      <Link href={`/inventory/scan${pick ? `?b=${pick}` : ''}`} className="btn" style={{ textDecoration: 'none', display: 'inline-block', marginTop: 4 }}>📷 Scan barcode — stock in / out</Link>{' '}
+      <Link href="/inventory/labels" className="btn ghost" style={{ textDecoration: 'none', display: 'inline-block', marginTop: 4 }}>🏷 Print barcode labels</Link>
 
       <nav style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '18px 0 6px' }}>
         {SECTIONS.map(x => (
@@ -326,7 +328,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
               <details key={c.key} open style={{ marginTop: 14 }}>
                 <summary style={{ cursor: 'pointer', padding: '8px 4px', fontSize: 16 }}><b>{c.ico} {c.label}</b> <span style={{ color: 'var(--ink-soft)', fontSize: 14 }}>{list.length}</span></summary>
                 <table className="tbl">
-                  <thead><tr><th>Item</th><th>Unit</th><th>Cost</th><th>Price</th><th>Expiry</th><th>Low at (default)</th>{canEdit ? <th>Low at per branch</th> : null}</tr></thead>
+                  <thead><tr><th>Item</th><th>Code</th><th>Unit</th><th>Cost</th><th>Price</th><th>Expiry</th><th>Low at (default)</th>{canEdit ? <th>Low at per branch</th> : null}</tr></thead>
                   <tbody>
                     {list.map((i: Item) => (
                       <tr key={i.id} style={i.active ? undefined : { opacity: 0.5 }}>
@@ -338,6 +340,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
                             </details>
                           ) : i.name}
                         </td>
+                        <td data-label="Code"><Link href={`/inventory/labels?ids=${i.id}`} title="Print a label"><code>{internalCode(i.id)}</code></Link>{i.barcodes.length ? <span className="rowedit-msg"> +{i.barcodes.length}</span> : null}</td>
                         <td data-label="Unit">{i.unit}</td>
                         <td data-label="Cost">{i.cost != null ? rm(i.cost) : '—'}</td>
                         <td data-label="Price">{i.price != null ? rm(i.price) : '—'}</td>
