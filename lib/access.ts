@@ -36,6 +36,7 @@ export const TAB_DEFS = [
   { key: 'employees', href: '/employees', label: 'AI Employees', category: null },
   { key: 'vault', href: '/vault', label: 'Vault', category: null },
   { key: 'hr', href: '/hr', label: 'HR', category: null },
+  { key: 'inventory', href: '/inventory', label: 'Inventory', category: null },
 ] as const
 export type TabKey = (typeof TAB_DEFS)[number]['key']
 
@@ -43,7 +44,7 @@ export const tabForCategory = (category: string | null) =>
   TAB_DEFS.find(t => t.category === category)?.key ?? null
 
 // Tabs where "View + Edit" means something different from "View only".
-export const EDITABLE_TABS: TabKey[] = ['cash_in', 'cash_out', 'leads', 'customers', 'content', 'tasks']
+export const EDITABLE_TABS: TabKey[] = ['cash_in', 'cash_out', 'leads', 'customers', 'content', 'tasks', 'inventory']
 
 export type Perms = Partial<Record<TabKey, Level>>
 
@@ -77,11 +78,11 @@ export function levelOf(perms: Perms, tab: TabKey): Level {
   return l === 'view' || l === 'edit' ? l : 'hidden'
 }
 
-// Like levelOf, but admins can always open (and edit) the HR tab, so the owner
+// Like levelOf, but admins can always open (and edit) the HR and Inventory tabs, so the owner
 // never locks themselves out of it. Other roles get HR only if the Admin tab
 // switches it on for their role.
 export function effectiveLevel(v: Pick<Viewer, 'perms' | 'isAdmin'>, tab: TabKey): Level {
-  if (tab === 'hr' && v.isAdmin) return 'edit'
+  if ((tab === 'hr' || tab === 'inventory') && v.isAdmin) return 'edit'
   return levelOf(v.perms, tab)
 }
 

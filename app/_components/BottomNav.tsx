@@ -19,6 +19,7 @@ const ALL: MoreTab[] = [
   { href: '/content', label: 'Content', ico: '📣' },
   { href: '/tasks', label: 'Tasks', ico: '✅' },
   { href: '/hr', label: 'HR', ico: '👥' },
+  { href: '/inventory', label: 'Inventory', ico: '📦' },
   { href: '/employees', label: 'AI Employees', ico: '🤖' },
   { href: '/vault', label: 'Vault', ico: '🗄️' },
   { href: '/admin', label: 'Admin', ico: '⚙️' },

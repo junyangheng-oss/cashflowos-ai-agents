@@ -150,6 +150,26 @@ export async function composeBrief(opts: { today: string; test?: boolean; synced
     if (!d.error && !l.error && hrBits.length) message += `\n\n<b>HR</b>\n${hrBits.join('\n')}`
   }
 
+  // Inventory line (only once the inventory tables exist): low stock, expiry, POs, servicing.
+  if (supabaseConfigured) {
+    const inv = await import('./inventory')
+    if (await inv.invTablesReady()) {
+      const data = await inv.getInv()
+      if (!data.sample) {
+        const a = inv.alerts(data, ['HQ', 'CHERAS', 'ECO', 'SUTERA', 'PENANG', 'KL'])
+        const expired = a.expiring.filter(b => (inv.daysTo(b.expiry) ?? 0) < 0).length
+        const soon30 = a.expiring.filter(b => { const n = inv.daysTo(b.expiry) ?? 999; return n >= 0 && n <= 30 }).length
+        const bits = [
+          a.low.length ? `⚠️ ${a.low.length} item(s) low or out (${Array.from(new Set(a.low.map(l => l.branch))).join(', ')})` : '',
+          expired || soon30 ? `⏳ ${expired} batch(es) expired on the shelf · ${soon30} expiring within 30 days` : '',
+          a.poWaiting.length ? `🛒 ${a.poWaiting.length} purchase order(s) waiting approval` : '',
+          a.serviceDue.length ? `🦷 ${a.serviceDue.length} equipment service(s) due within 30 days` : '',
+        ].filter(Boolean)
+        if (bits.length) message += `\n\n<b>Inventory</b>\n${bits.join('\n')}`
+      }
+    }
+  }
+
   const plain = message
   if (process.env.ANTHROPIC_API_KEY?.trim()) {
     const narrative = await chiefOfStaff(rows, opts.today)
