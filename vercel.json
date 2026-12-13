@@ -1,6 +1,15 @@
 {
+  "regions": [
+    "sin1"
+  ],
   "crons": [
-    { "path": "/api/sync", "schedule": "0 23 * * *" },
-    { "path": "/api/cron-daily?backup=1", "schedule": "0 1 * * *" }
+    {
+      "path": "/api/sync",
+      "schedule": "0 23 * * *"
+    },
+    {
+      "path": "/api/cron-daily?backup=1",
+      "schedule": "0 1 * * *"
+    }
   ]
 }
