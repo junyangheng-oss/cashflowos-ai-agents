@@ -4,7 +4,9 @@ import { redirect } from 'next/navigation'
 import { getViewer } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import { branchName } from '@/lib/access'
-import { addDays, hoursOf, hrTablesReady, lateness, myTimeOf, myToday, type Attendance, type Roster } from '@/lib/hr'
+import { addDays, hoursOf, hrTablesReady, lateness, myTimeOf, myToday, reqLabel, reqWhen, type Attendance, type HrRequest, type Roster } from '@/lib/hr'
+import { GAZETTED, holidayFor, type Holiday } from '@/lib/holidays'
+import { RequestForm } from '../hr/Forms'
 import ClockButton from './ClockButton'
 
 export const dynamic = 'force-dynamic'
@@ -18,18 +20,25 @@ export default async function Clock() {
   let staff: { id: number; name: string; branch: string } | null = null
   let shift: Roster | undefined
   let punches: Attendance[] = []
+  let myReqs: HrRequest[] = []
+  let holidays: Holiday[] = GAZETTED
   if (live) {
     const { data } = await supabase.from('hr_staff').select('id, name, branch').eq('account_id', viewer.id).maybeSingle()
     staff = data
     if (staff) {
-      const [r, a] = await Promise.all([
+      const [r, a, q, ho] = await Promise.all([
         supabase.from('hr_roster').select('*').eq('staff_id', staff.id).eq('work_date', today).maybeSingle(),
         supabase.from('hr_attendance').select('id, staff_id, work_date, clock_in, clock_out, in_check, out_check, in_distance_m, in_photo').eq('staff_id', staff.id).gte('work_date', addDays(today, -6)).order('clock_in', { ascending: false }),
+        supabase.from('hr_requests').select('*').eq('staff_id', staff.id).gte('created_at', new Date(Date.now() - 45 * 86400000).toISOString()).order('created_at', { ascending: false }),
+        supabase.from('hr_holidays').select('*').gte('date', today).lte('date', addDays(today, 1)),
       ])
+      myReqs = (q.data ?? []) as HrRequest[]
+      if (!ho.error) holidays = (ho.data ?? []) as Holiday[]
       shift = (r.data ?? undefined) as Roster | undefined
       punches = (a.data ?? []) as Attendance[]
     }
   }
+  const holidayToday = holidayFor(holidays, staff?.branch ?? viewer.branch, today)
   const open = punches.find(p => !p.clock_out && p.work_date >= addDays(today, -1))
   const fmtDay = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 
@@ -51,10 +60,36 @@ export default async function Clock() {
       <div className="stat" style={{ maxWidth: 420, margin: '14px auto 0', textAlign: 'center' }}>
         <p className="l">Today's shift</p>
         <p className="v">{shift ? `${shift.start_time} – ${shift.end_time}` : live && staff ? 'Not rostered' : '—'}</p>
+        {holidayToday ? <p className="cap" style={{ margin: '6px 0 0' }}>🎌 Public holiday: <b>{holidayToday}</b></p> : null}
         {open ? <p className="cap" style={{ margin: '6px 0 0' }}>Clocked in at <b>{myTimeOf(open.clock_in)}</b></p> : null}
       </div>
 
       {(!live || staff) ? <ClockButton clockedIn={!!open} /> : null}
+
+      {(!live || staff) ? (
+        <details style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 13, padding: 14, margin: '18px 0 0' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>📨 Ask for short hours, a missed clock-in, absence, shift change or off day</summary>
+          <RequestForm mode="self" />
+        </details>
+      ) : null}
+
+      {myReqs.length ? (
+        <>
+          <h2 style={{ margin: '22px 0 10px', fontSize: 17 }}>My requests</h2>
+          <table className="tbl">
+            <thead><tr><th>Request</th><th>When</th><th>Status</th></tr></thead>
+            <tbody>
+              {myReqs.map(r => (
+                <tr key={r.id}>
+                  <td data-label="Request">{reqLabel(r.req_type)}</td>
+                  <td data-label="When">{reqWhen(r)}</td>
+                  <td data-label="Status"><span className={`pill ${r.status === 'approved' ? 'done' : r.status === 'rejected' ? 'expired' : 'pending'}`}>{r.status === 'pending' ? 'waiting' : r.status}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : null}
 
       {punches.length ? (
         <>

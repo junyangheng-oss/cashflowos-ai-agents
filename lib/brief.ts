@@ -112,12 +112,20 @@ export async function composeBrief(opts: { today: string; test?: boolean; synced
       supabase.from('hr_documents').select('id', { count: 'exact', head: true }).lte('expiry_date', soon),
       supabase.from('hr_leave').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     ])
+    const pr = await supabase.from('hr_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending')
     // Yesterday's attendance vs roster (Malaysia date): late arrivals and no-shows.
     const yday = new Date(Date.now() + 8 * 3600_000 - 86400000).toISOString().slice(0, 10)
-    const [ro, at] = await Promise.all([
+    const [ro, at, rq, ho, hs] = await Promise.all([
       supabase.from('hr_roster').select('staff_id, start_time').eq('work_date', yday),
       supabase.from('hr_attendance').select('staff_id, clock_in').eq('work_date', yday),
+      supabase.from('hr_requests').select('staff_id').eq('status', 'approved').in('req_type', ['short_hours', 'absent']).lte('work_date', yday).or(`end_date.gte.${yday},and(end_date.is.null,work_date.eq.${yday})`),
+      supabase.from('hr_holidays').select('date, name, states').eq('date', yday),
+      supabase.from('hr_staff').select('id, branch'),
     ])
+    const excused = new Set((rq.data ?? []).map(r => r.staff_id))
+    const branchOf = new Map((hs.data ?? []).map(s => [s.id, s.branch]))
+    const { BRANCH_STATE } = await import('./holidays')
+    const onHoliday = (id: number) => (ho.data ?? []).some(x => x.states.includes(BRANCH_STATE[branchOf.get(id) ?? 'HQ'] ?? 'SGR'))
     let att = ''
     if (!ro.error && !at.error && (ro.data ?? []).length) {
       const first = new Map<number, string>()
@@ -128,6 +136,7 @@ export async function composeBrief(opts: { today: string; test?: boolean; synced
       const m = (x: string) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5))
       let late = 0, missed = 0
       for (const r of ro.data ?? []) {
+        if (excused.has(r.staff_id) || onHoliday(r.staff_id)) continue
         const t = first.get(r.staff_id)
         if (!t) missed++
         else if (m(t) - m(r.start_time) > 5) late++
@@ -135,7 +144,7 @@ export async function composeBrief(opts: { today: string; test?: boolean; synced
       att = `⏱ Yesterday: ${late} late · ${missed} rostered but never clocked in`
     }
     const hrBits = [
-      (d.count ?? 0) > 0 || (l.count ?? 0) > 0 ? `📄 ${d.count ?? 0} document(s) expired or expiring within 30 days · 🌴 ${l.count ?? 0} leave request(s) waiting` : '',
+      (d.count ?? 0) > 0 || (l.count ?? 0) > 0 || (pr.count ?? 0) > 0 ? `📨 ${pr.count ?? 0} attendance request(s) waiting · 📄 ${d.count ?? 0} document(s) expired or expiring within 30 days · 🌴 ${l.count ?? 0} leave request(s) waiting` : '',
       att,
     ].filter(Boolean)
     if (!d.error && !l.error && hrBits.length) message += `\n\n<b>HR</b>\n${hrBits.join('\n')}`

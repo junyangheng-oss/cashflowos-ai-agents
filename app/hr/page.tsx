@@ -6,8 +6,9 @@ import Stat from '@/app/_components/Stat'
 import { requireTab, scopeRows } from '@/lib/auth'
 import { BRANCHES, branchName } from '@/lib/access'
 import { rm } from '@/lib/records'
-import { addDays, daysUntil, entitlement, getHr, hoursOf, lateness, mondayOf, myTimeOf, myToday, payrollTotal, usedThisYear, type Staff } from '@/lib/hr'
-import { AddDocForm, AddLeaveForm, AddStaffForm, DecideLeave, DeleteDoc, PayrollForm, RosterGrid, SiteSetup } from './Forms'
+import { addDays, daysUntil, entitlement, excuse, getHr, hoursOf, lateness, mondayOf, myTimeOf, myToday, payrollTotal, reqLabel, reqWhen, usedThisYear, type Staff } from '@/lib/hr'
+import { BRANCH_STATE, STATE_NAME, holidayFor, type StateCode } from '@/lib/holidays'
+import { AddDocForm, AddHolidayForm, AddLeaveForm, AddStaffForm, DecideLeave, DecideRequest, DeleteDoc, DeleteHoliday, PayrollForm, RequestForm, RosterGrid, SiteSetup } from './Forms'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,6 +16,8 @@ const SECTIONS = [
   { key: 'staff', label: '👥 Staff' },
   { key: 'attendance', label: '⏱ Attendance' },
   { key: 'roster', label: '🗓 Roster' },
+  { key: 'requests', label: '📨 Requests' },
+  { key: 'holidays', label: '🎌 Holidays' },
   { key: 'leave', label: '🌴 Leave' },
   { key: 'payroll', label: '💵 Payroll' },
   { key: 'docs', label: '📄 Documents' },
@@ -58,6 +61,9 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
 
   // ---- Attendance + roster ----
   const roster = data.roster.filter(r => ids.has(r.staff_id))
+  const requests = data.requests.filter(r => ids.has(r.staff_id))
+  const pendingReq = requests.filter(r => r.status === 'pending').sort((a, b) => a.work_date.localeCompare(b.work_date))
+  const myStates = Array.from(new Set(myBranches.map(b => BRANCH_STATE[b] ?? 'SGR'))) as StateCode[]
   const attendance = data.attendance.filter(a => ids.has(a.staff_id))
   const myDay = myToday()
   const day = sp.d && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? sp.d : myDay
@@ -68,9 +74,11 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
     const shift = shiftOf(s.id, day)
     const punch = attendance.find(a => a.staff_id === s.id && a.work_date === day)
     const started = day < myDay || (day === myDay && shift && nowMin > Number(shift.start_time.slice(0, 2)) * 60 + Number(shift.start_time.slice(3, 5)) + 5)
-    const l = punch ? lateness(punch, shift) : { lateMin: 0, earlyMin: 0 }
-    return { s, shift, punch, missed: !!shift && !punch && !!started, ...l }
-  }).filter(r => r.shift || r.punch)
+    const holiday = holidayFor(data.holidays, s.branch, day)
+    const ex = excuse(requests, s.id, day)
+    const l = punch && !ex ? lateness(punch, shift) : { lateMin: 0, earlyMin: 0 }
+    return { s, shift, punch, holiday, ex, missed: !!shift && !punch && !!started && !holiday && !ex, ...l }
+  }).filter(r => r.shift || r.punch || r.ex)
   const lateToday = dayRows.filter(r => r.lateMin || r.missed).length
   const curMonth = myDay.slice(0, 7)
   const monthHours = (staffId: number, m: string) => attendance.filter(a => a.staff_id === staffId && a.work_date.startsWith(m)).reduce((t, a) => t + hoursOf(a), 0)
@@ -78,6 +86,7 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
   const weekDays = Array.from({ length: 7 }, (_, i) => { const d = addDays(week, i); return { date: d, label: new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) } })
   const rosterBranch = sp.b && myBranches.includes(sp.b) ? sp.b : (myBranches.find(b => active.some(s => s.branch === b)) ?? myBranches[0])
   const rosterPeople = active.filter(s => s.branch === rosterBranch)
+  const rosterDays = weekDays.map(d => { const hol = holidayFor(data.holidays, rosterBranch, d.date); return hol ? { ...d, label: `${d.label} 🎌 ${hol}` } : d })
   const rosterInitial: Record<string, string> = {}
   for (const r of roster) if (r.work_date >= week && r.work_date <= addDays(week, 6)) rosterInitial[`${r.staff_id}|${r.work_date}`] = `${r.start_time}-${r.end_time}`
 
@@ -104,7 +113,8 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
       <div className="grid">
         <Stat label="Active staff" value={active.length} href="/hr?s=staff" />
         <Stat label="Clocked in now" value={inNow.length} href="/hr?s=attendance" />
-        <Stat label="Late / missed today" value={lateToday} yes={lateToday > 0} href="/hr?s=attendance" />
+        <Stat label={`Late / missed ${day === myDay ? "today" : day}`} value={lateToday} yes={lateToday > 0} href="/hr?s=attendance" />
+        <Stat label="Requests waiting" value={pendingReq.length} yes={pendingReq.length > 0} href="/hr?s=requests" />
         <Stat label="On leave today" value={onLeaveToday} href="/hr?s=leave" />
         <Stat label="Leave waiting for OK" value={pendingLeave.length} yes={pendingLeave.length > 0} href="/hr?s=leave" />
         <Stat label={`Payroll cost · ${monthLabel(month)}`} value={rm(payTotal)} href={`/hr?s=payroll&m=${month}`} />
@@ -189,10 +199,13 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
                     <td data-label="Out">{r.punch?.clock_out ? myTimeOf(r.punch.clock_out) : '—'}</td>
                     <td data-label="Hours">{r.punch?.clock_out ? hoursOf(r.punch).toFixed(1) : '—'}</td>
                     <td data-label="Flag">
+                      {r.holiday ? <span className="pill done" style={{ marginRight: 4 }}>🎌 {r.holiday}</span> : null}
+                      {r.ex ? <span className="pill done" style={{ marginRight: 4 }}>excused: {reqLabel(r.ex.req_type)}</span> : null}
                       {r.missed ? <span className="pill expired">no clock-in</span> : null}
                       {r.lateMin ? <span className="pill overdue">late {r.lateMin}m</span> : null}
                       {r.earlyMin ? <span className="pill pending" style={{ marginLeft: 4 }}>left {r.earlyMin}m early</span> : null}
-                      {r.punch && !r.lateMin && !r.earlyMin ? <span className="pill done">on time</span> : null}
+                      {r.punch && !r.ex && !r.lateMin && !r.earlyMin ? <span className="pill done">on time</span> : null}
+                      {r.punch?.in_check === 'manual' ? <span className="pill pending" style={{ marginLeft: 4 }}>corrected</span> : null}
                     </td>
                   </tr>
                 ))}
@@ -202,17 +215,19 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
 
           <h2 style={{ margin: '22px 0 10px', fontSize: 17 }}>⏳ Hours · {monthLabel(curMonth)}</h2>
           <table className="tbl">
-            <thead><tr><th>Staff</th><th>Branch</th><th>Days worked</th><th>Hours</th><th>Late</th></tr></thead>
+            <thead><tr><th>Staff</th><th>Branch</th><th>Days worked</th><th>Hours</th><th>On public holidays</th><th>Late</th></tr></thead>
             <tbody>
               {active.map(s => {
                 const mine = attendance.filter(a => a.staff_id === s.id && a.work_date.startsWith(curMonth))
-                const late = mine.filter(a => lateness(a, shiftOf(s.id, a.work_date)).lateMin > 0).length
+                const late = mine.filter(a => !excuse(requests, s.id, a.work_date) && lateness(a, shiftOf(s.id, a.work_date)).lateMin > 0).length
+                const ph = mine.filter(a => holidayFor(data.holidays, s.branch, a.work_date)).reduce((t, a) => t + hoursOf(a), 0)
                 return (
                   <tr key={s.id}>
                     <td data-label="Staff">{s.name}</td>
                     <td data-label="Branch">{branchName(s.branch)}</td>
                     <td data-label="Days worked">{new Set(mine.map(a => a.work_date)).size}</td>
                     <td data-label="Hours"><b>{monthHours(s.id, curMonth).toFixed(1)}</b></td>
+                    <td data-label="On public holidays">{ph ? <span className="pill pending">{ph.toFixed(1)} h</span> : '—'}</td>
                     <td data-label="Late">{late ? <span className="pill overdue">{late}×</span> : '0'}</td>
                   </tr>
                 )
@@ -253,8 +268,94 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
             <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={`/hr?s=roster&b=${rosterBranch}&w=${addDays(week, 7)}`}>Next week →</Link>
           </div>
           {rosterPeople.length ? (
-            <RosterGrid key={`${rosterBranch}-${week}`} branch={rosterBranch} days={weekDays} people={rosterPeople.map(s => ({ id: s.id, name: s.name }))} initial={rosterInitial} canEdit={canEdit} />
+            <RosterGrid key={`${rosterBranch}-${week}`} branch={rosterBranch} days={rosterDays} people={rosterPeople.map(s => ({ id: s.id, name: s.name }))} initial={rosterInitial} canEdit={canEdit} />
           ) : <div className="empty">No active staff in this branch.</div>}
+        </>
+      ) : null}
+
+      {section === 'requests' ? (
+        <>
+          <h2 style={{ margin: '18px 0 10px', fontSize: 17 }}>Waiting for approval</h2>
+          {pendingReq.length ? (
+            <table className="tbl">
+              <thead><tr><th>Staff</th><th>Branch</th><th>Request</th><th>When</th><th>Reason</th><th></th></tr></thead>
+              <tbody>
+                {pendingReq.map(r => {
+                  const s = byId.get(r.staff_id)
+                  return (
+                    <tr key={r.id}>
+                      <td data-label="Staff">{s?.name}</td>
+                      <td data-label="Branch">{branchName(s?.branch)}</td>
+                      <td data-label="Request"><b>{reqLabel(r.req_type)}</b></td>
+                      <td data-label="When">{reqWhen(r)}</td>
+                      <td data-label="Reason">{r.reason}</td>
+                      <td>{canEdit ? <DecideRequest id={r.id} /> : null}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          ) : <div className="empty">No requests waiting. 🎉</div>}
+          <p className="cap">Approving applies it: <b>Incomplete entry</b> fills in the missing clock time · <b>Change shift</b> updates the roster · <b>Off day</b> takes the day off the roster · <b>Short hours</b> and <b>Absent</b> clear the late / missed flag for that day.</p>
+
+          {canEdit ? (
+            <details style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 13, padding: 14, margin: '12px 0' }}>
+              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>➕ File a request for a staff member</summary>
+              <RequestForm mode="staff" staff={active.map(s => ({ id: s.id, name: s.name }))} />
+            </details>
+          ) : null}
+
+          <h2 style={{ margin: '22px 0 10px', fontSize: 17 }}>Decided (last 2 months)</h2>
+          {requests.filter(r => r.status !== 'pending').length ? (
+            <table className="tbl">
+              <thead><tr><th>Staff</th><th>Request</th><th>When</th><th>Reason</th><th>Result</th></tr></thead>
+              <tbody>
+                {requests.filter(r => r.status !== 'pending').map(r => (
+                  <tr key={r.id}>
+                    <td data-label="Staff">{byId.get(r.staff_id)?.name}</td>
+                    <td data-label="Request">{reqLabel(r.req_type)}</td>
+                    <td data-label="When">{reqWhen(r)}</td>
+                    <td data-label="Reason">{r.reason}</td>
+                    <td data-label="Result"><span className={`pill ${r.status === 'approved' ? 'done' : 'expired'}`}>{r.status}</span> {r.decided_by ? <span className="cap">by {r.decided_by}</span> : null}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <div className="empty">Nothing decided yet.</div>}
+        </>
+      ) : null}
+
+      {section === 'holidays' ? (
+        <>
+          <p className="cap" style={{ marginTop: 12 }}>
+            Gazetted public holidays for your clinics' states ({myStates.map(x => STATE_NAME[x]).join(', ')}). Cheras follows Selangor, Eco Botanic and Sutera follow Johor.
+            Nobody is flagged "no clock-in" on a holiday, and hours worked on one are shown separately (for public-holiday pay).
+            Dates marked <i>provisional</i> depend on moon sighting — check them when the government confirms.
+          </p>
+          {Array.from(new Set(data.holidays.map(x => x.date.slice(0, 4)))).filter(y => y >= myDay.slice(0, 4)).map(y => (
+            <div key={y}>
+              <h2 style={{ margin: '18px 0 10px', fontSize: 17 }}>{y}</h2>
+              <table className="tbl">
+                <thead><tr><th>Date</th><th>Holiday</th><th>States</th>{viewer.isAdmin && !data.sample ? <th></th> : null}</tr></thead>
+                <tbody>
+                  {data.holidays.filter(x => x.date.startsWith(y) && x.states.some(st => myStates.includes(st))).map(x => (
+                    <tr key={x.date + x.name} style={x.date < myDay ? { opacity: 0.5 } : undefined}>
+                      <td data-label="Date">{new Date(x.date + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}</td>
+                      <td data-label="Holiday">{x.name} {x.provisional ? <span className="pill pending">provisional</span> : null}</td>
+                      <td data-label="States">{x.states.length === 4 ? 'All our states' : x.states.map(st => STATE_NAME[st]).join(', ')}</td>
+                      {viewer.isAdmin && !data.sample && x.id ? <td><DeleteHoliday id={x.id} /></td> : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+          {viewer.isAdmin ? (
+            <details style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 13, padding: 14, margin: '12px 0' }}>
+              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>➕ Add a holiday (e.g. a special holiday the government announces)</summary>
+              <AddHolidayForm />
+            </details>
+          ) : null}
         </>
       ) : null}
 

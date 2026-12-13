@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { getViewer } from '@/lib/auth'
 import { distanceM, hrTablesReady, myToday, type Site } from '@/lib/hr'
+import { validRequest } from '@/lib/hr-requests'
 
 // Staff clock themselves in/out from their own phone. Each punch must pass ONE check:
 //   1) on the clinic's Wi-Fi (the internet address saved for that clinic), or
@@ -94,4 +95,17 @@ export async function clockOut(w: Where): Promise<ClockRes> {
   if (error) return { ok: false, message: error.message }
   revalidatePath('/clock')
   return { ok: true, message: '✓ Clocked out. Thank you!' }
+}
+
+// Staff ask for short hours / incomplete entry / absent / change shift / off day.
+export async function submitRequest(f: { req_type: string; work_date: string; end_date?: string; start_time?: string; end_time?: string; reason?: string }): Promise<ClockRes> {
+  const m = await me()
+  if ('err' in m) return { ok: false, message: m.err! }
+  const v = await validRequest(f)
+  if ('err' in v) return { ok: false, message: v.err! }
+  const { error } = await supabase.from('hr_requests').insert({ ...v.row, staff_id: m.staff.id, requested_by: m.viewer.id })
+  if (error) return { ok: false, message: error.message }
+  revalidatePath('/clock')
+  revalidatePath('/hr', 'layout')
+  return { ok: true, message: '✓ Sent — your manager will approve or reject it.' }
 }

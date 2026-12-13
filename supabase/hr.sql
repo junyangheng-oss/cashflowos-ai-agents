@@ -100,6 +100,93 @@ create table if not exists public.hr_attendance (
 );
 create index if not exists hr_attendance_day on public.hr_attendance (work_date);
 
+-- Attendance requests: short hours, incomplete entry (forgot to clock), absent,
+-- change shift, off day. Approved ones fix the roster / attendance automatically.
+create table if not exists public.hr_requests (
+  id          bigserial primary key,
+  staff_id    bigint not null references public.hr_staff(id) on delete cascade,
+  req_type    text not null,                   -- short_hours | incomplete | absent | change_shift | off_day
+  work_date   date not null,
+  end_date    date,                            -- absent / off day over several days
+  start_time  text,                            -- HH:MM
+  end_time    text,
+  reason      text,
+  status      text not null default 'pending', -- pending | approved | rejected
+  requested_by uuid,
+  decided_by  text,
+  decided_at  timestamptz,
+  created_at  timestamptz not null default now()
+);
+create index if not exists hr_requests_status on public.hr_requests (status, work_date);
+
+-- Gazetted public holidays (per state). Admins can add/delete in HR → Holidays.
+create table if not exists public.hr_holidays (
+  id          bigserial primary key,
+  date        date not null,
+  name        text not null,
+  states      text[] not null,                 -- SGR | KUL | JHR | PNG
+  provisional boolean not null default false,
+  unique (date, name)
+);
+insert into public.hr_holidays (date, name, states, provisional) values
+  ('2026-01-01', 'New Year''s Day', '{SGR,KUL,PNG}', false),
+  ('2026-02-01', 'Thaipusam', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-02-01', 'Federal Territory Day', '{KUL}', false),
+  ('2026-02-02', 'Thaipusam (replacement)', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-02-17', 'Chinese New Year', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-02-18', 'Chinese New Year (2nd day)', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-02-19', 'Awal Ramadan', '{JHR}', true),
+  ('2026-03-07', 'Nuzul Al-Quran', '{SGR,KUL,PNG}', true),
+  ('2026-03-21', 'Hari Raya Aidilfitri', '{SGR,KUL,JHR,PNG}', true),
+  ('2026-03-22', 'Hari Raya Aidilfitri (2nd day)', '{SGR,KUL,JHR,PNG}', true),
+  ('2026-03-23', 'Hari Raya Aidilfitri (replacement)', '{SGR,KUL,PNG}', true),
+  ('2026-03-23', 'Sultan of Johor''s Birthday', '{JHR}', false),
+  ('2026-03-24', 'Hari Raya Aidilfitri (replacement)', '{JHR}', true),
+  ('2026-05-01', 'Labour Day', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-05-27', 'Hari Raya Haji', '{SGR,KUL,JHR,PNG}', true),
+  ('2026-05-31', 'Wesak Day', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-06-01', 'Agong''s Birthday', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-06-02', 'Wesak Day (replacement)', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-06-17', 'Awal Muharram', '{SGR,KUL,JHR,PNG}', true),
+  ('2026-07-07', 'George Town World Heritage City Day', '{PNG}', false),
+  ('2026-07-11', 'Penang Governor''s Birthday', '{PNG}', false),
+  ('2026-07-21', 'Hari Hol Almarhum Sultan Iskandar', '{JHR}', false),
+  ('2026-08-25', 'Prophet Muhammad''s Birthday', '{SGR,KUL,JHR,PNG}', true),
+  ('2026-08-31', 'Merdeka Day', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-09-16', 'Malaysia Day', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-11-08', 'Deepavali', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-11-09', 'Deepavali (replacement)', '{SGR,KUL,JHR,PNG}', false),
+  ('2026-12-11', 'Sultan of Selangor''s Birthday', '{SGR}', false),
+  ('2026-12-25', 'Christmas Day', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-01-01', 'New Year''s Day', '{SGR,KUL,PNG}', false),
+  ('2027-01-22', 'Thaipusam', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-02-01', 'Federal Territory Day', '{KUL}', false),
+  ('2027-02-06', 'Chinese New Year', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-02-07', 'Chinese New Year (2nd day)', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-02-08', 'Chinese New Year (replacement)', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-02-08', 'Awal Ramadan', '{JHR}', true),
+  ('2027-02-24', 'Nuzul Al-Quran', '{SGR,KUL,PNG}', true),
+  ('2027-03-10', 'Hari Raya Aidilfitri', '{SGR,KUL,JHR,PNG}', true),
+  ('2027-03-11', 'Hari Raya Aidilfitri (2nd day)', '{SGR,KUL,JHR,PNG}', true),
+  ('2027-03-23', 'Sultan of Johor''s Birthday', '{JHR}', false),
+  ('2027-05-01', 'Labour Day', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-05-17', 'Hari Raya Haji', '{SGR,KUL,JHR,PNG}', true),
+  ('2027-05-20', 'Wesak Day', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-06-06', 'Awal Muharram', '{SGR,KUL,JHR,PNG}', true),
+  ('2027-06-07', 'Agong''s Birthday', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-06-08', 'Awal Muharram (replacement)', '{SGR,KUL,JHR,PNG}', true),
+  ('2027-07-07', 'George Town World Heritage City Day', '{PNG}', false),
+  ('2027-07-10', 'Penang Governor''s Birthday', '{PNG}', false),
+  ('2027-07-11', 'Hari Hol Almarhum Sultan Iskandar', '{JHR}', false),
+  ('2027-08-15', 'Prophet Muhammad''s Birthday', '{SGR,KUL,JHR,PNG}', true),
+  ('2027-08-16', 'Prophet Muhammad''s Birthday (replacement)', '{SGR,KUL,JHR,PNG}', true),
+  ('2027-08-31', 'Merdeka Day', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-09-16', 'Malaysia Day', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-10-28', 'Deepavali', '{SGR,KUL,JHR,PNG}', false),
+  ('2027-12-11', 'Sultan of Selangor''s Birthday', '{SGR}', false),
+  ('2027-12-25', 'Christmas Day', '{SGR,KUL,JHR,PNG}', false)
+on conflict (date, name) do nothing;
+
 -- Private bucket for clock-in selfies (only the server can read them).
 insert into storage.buckets (id, name, public) values ('hr-selfies', 'hr-selfies', false)
 on conflict (id) do nothing;
@@ -107,7 +194,7 @@ on conflict (id) do nothing;
 do $$
 declare t text;
 begin
-  foreach t in array array['hr_staff','hr_leave','hr_payroll','hr_documents','hr_sites','hr_roster','hr_attendance'] loop
+  foreach t in array array['hr_staff','hr_leave','hr_payroll','hr_documents','hr_sites','hr_roster','hr_attendance','hr_requests','hr_holidays'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select, insert, update, delete on public.%I to service_role', t);

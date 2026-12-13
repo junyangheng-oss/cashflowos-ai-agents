@@ -1,3 +1,4 @@
+import { GAZETTED, type Holiday } from './holidays'
 import 'server-only'
 import { supabase, supabaseConfigured } from './supabase'
 
@@ -66,6 +67,36 @@ export type Doc = {
   expiry_date: string | null
   notes: string | null
 }
+export { REQ_TYPES, type ReqType } from './hr-req-types'
+import type { ReqType } from './hr-req-types'
+import { REQ_TYPES } from './hr-req-types'
+export const reqLabel = (k: string) => REQ_TYPES.find(r => r.key === k)?.label ?? k
+export type HrRequest = {
+  id: number
+  staff_id: number
+  req_type: ReqType
+  work_date: string
+  end_date: string | null
+  start_time: string | null
+  end_time: string | null
+  reason: string | null
+  status: 'pending' | 'approved' | 'rejected'
+  decided_by: string | null
+  created_at: string
+}
+// What a request covers, in words: "Tue 15 Dec · 15:00–19:00".
+export function reqWhen(r: Pick<HrRequest, 'work_date' | 'end_date' | 'start_time' | 'end_time'>) {
+  const f = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  const days = r.end_date && r.end_date !== r.work_date ? `${f(r.work_date)} – ${f(r.end_date)}` : f(r.work_date)
+  const t = r.start_time || r.end_time ? ` · ${r.start_time ?? '?'}–${r.end_time ?? '?'}` : ''
+  return days + t
+}
+// Approved short hours / absence on that day -> no late, early or missed flag.
+export function excuse(reqs: HrRequest[], staffId: number, date: string): HrRequest | undefined {
+  return reqs.find(r => r.staff_id === staffId && r.status === 'approved' && (r.req_type === 'short_hours' || r.req_type === 'absent') &&
+    r.work_date <= date && (r.end_date ?? r.work_date) >= date)
+}
+
 export type HrData = {
   sample: boolean
   staff: Staff[]
@@ -75,6 +106,8 @@ export type HrData = {
   sites: Site[]
   roster: Roster[]
   attendance: Attendance[]
+  requests: HrRequest[]
+  holidays: Holiday[]
 }
 
 // ---- Malaysia time (UTC+8) helpers ----
@@ -168,7 +201,7 @@ export function daysUntil(date: string | null): number | null {
 export async function getHr(): Promise<HrData> {
   if (!supabaseConfigured) return sampleData()
   const since = addDays(myToday(), -62) // attendance + roster: last ~2 months is plenty for the screens
-  const [s, l, p, d, si, ro, at] = await Promise.all([
+  const [s, l, p, d, si, ro, at, rq, ho] = await Promise.all([
     supabase.from('hr_staff').select('*').order('name'),
     supabase.from('hr_leave').select('*').order('start_date', { ascending: false }),
     supabase.from('hr_payroll').select('*').order('month', { ascending: false }),
@@ -176,9 +209,11 @@ export async function getHr(): Promise<HrData> {
     supabase.from('hr_sites').select('*'),
     supabase.from('hr_roster').select('*').gte('work_date', since),
     supabase.from('hr_attendance').select('id, staff_id, work_date, clock_in, clock_out, in_check, out_check, in_distance_m, in_photo').gte('work_date', since).order('clock_in', { ascending: false }),
+    supabase.from('hr_requests').select('*').or(`status.eq.pending,work_date.gte.${since}`).order('created_at', { ascending: false }),
+    supabase.from('hr_holidays').select('*').order('date'),
   ])
   // Tables not created yet (go-live not approved) -> preview with sample people.
-  if (s.error || l.error || p.error || d.error || si.error || ro.error || at.error) return sampleData()
+  if (s.error || l.error || p.error || d.error || si.error || ro.error || at.error || rq.error || ho.error) return sampleData()
   return {
     sample: false,
     staff: (s.data ?? []).map(r => ({ ...r, details: r.details ?? {} })) as Staff[],
@@ -188,6 +223,8 @@ export async function getHr(): Promise<HrData> {
     sites: (si.data ?? []) as Site[],
     roster: (ro.data ?? []) as Roster[],
     attendance: (at.data ?? []) as Attendance[],
+    requests: (rq.data ?? []) as HrRequest[],
+    holidays: (ho.data ?? []) as Holiday[],
   }
 }
 
@@ -263,5 +300,15 @@ function sampleData(): HrData {
     { branch: 'CHERAS', lat: 3.0806, lng: 101.7587, radius_m: 150, wifi_ips: ['203.0.113.10'] },
     { branch: 'KL', lat: 3.1062, lng: 101.6866, radius_m: 150, wifi_ips: [] },
   ]
-  return { sample: true, staff, leave, payroll, docs, sites, roster, attendance }
+  const tmr = addDays(today, 1)
+  const mkReq = (id: number, staff_id: number, req_type: ReqType, work_date: string, o: Partial<HrRequest> = {}): HrRequest =>
+    ({ id, staff_id, req_type, work_date, end_date: null, start_time: null, end_time: null, reason: null, status: 'pending', decided_by: null, created_at: new Date().toISOString(), ...o })
+  const requests: HrRequest[] = [
+    mkReq(1, 2, 'incomplete', yest, { start_time: '10:00', end_time: '19:00', reason: 'Phone battery died, forgot to clock out' }),
+    mkReq(2, 1, 'short_hours', tmr, { start_time: '17:00', end_time: '19:00', reason: "Child's school event" }),
+    mkReq(3, 3, 'change_shift', addDays(today, 2), { start_time: '12:00', end_time: '21:00', reason: 'Late patient list' }),
+    mkReq(4, 5, 'off_day', addDays(today, 3), { reason: 'Family matter' }),
+    mkReq(5, 2, 'absent', yest, { reason: 'Car broke down', status: 'approved', decided_by: 'SAMPLE Siti' }),
+  ]
+  return { sample: true, staff, leave, payroll, docs, sites, roster, attendance, requests, holidays: GAZETTED }
 }

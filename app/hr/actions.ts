@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { canSeeBranch, getViewer } from '@/lib/auth'
 import { BRANCH_CODES, effectiveLevel } from '@/lib/access'
 import { DOC_TYPES, LEAVE_TYPES, epfEmployer, hrTablesReady } from '@/lib/hr'
+import { validRequest } from '@/lib/hr-requests'
 
 type Res = { ok: boolean; message: string }
 const NOT_LIVE = 'This is the preview. Saving starts after you approve go-live.'
@@ -197,4 +198,101 @@ export async function linkAccount(staffId: number, accountId: string | null): Pr
   if (accountId) await supabase.from('hr_staff').update({ account_id: null }).eq('account_id', accountId)
   const { error } = await supabase.from('hr_staff').update({ account_id: accountId }).eq('id', staffId)
   return error ? { ok: false, message: error.message } : done(accountId ? '✓ Login linked' : '✓ Login unlinked')
+}
+
+// ---------------- Attendance requests ----------------
+// Manager files a request for a staff member (e.g. they called in).
+export async function addRequest(staffId: number, f: Parameters<typeof validRequest>[0]): Promise<Res> {
+  const g = await guard(staffId)
+  if ('err' in g) return { ok: false, message: g.err! }
+  const v = await validRequest(f)
+  if ('err' in v) return { ok: false, message: v.err! }
+  const { error } = await supabase.from('hr_requests').insert({ ...v.row, staff_id: staffId, requested_by: g.viewer.id })
+  return error ? { ok: false, message: error.message } : done('✓ Request added — waiting for approval')
+}
+
+const datesBetween = (a: string, b: string) => {
+  const out: string[] = []
+  for (let t = Date.parse(a + 'T00:00:00Z'); t <= Date.parse(b + 'T00:00:00Z'); t += 86400000) out.push(new Date(t).toISOString().slice(0, 10))
+  return out
+}
+
+// Approve / reject. Approving applies the change:
+//   incomplete   -> fills in the missing clock-in / clock-out
+//   change_shift -> that day's roster becomes the new shift
+//   off_day      -> that day (or days) removed from the roster
+//   short_hours / absent -> no late / early / missed flag that day
+export async function decideRequest(id: number, decision: 'approved' | 'rejected'): Promise<Res> {
+  if (decision !== 'approved' && decision !== 'rejected') return { ok: false, message: 'Bad decision.' }
+  const { data: r } = await supabase.from('hr_requests').select('*').eq('id', id).maybeSingle()
+  if (!r && !(await hrTablesReady())) return { ok: false, message: NOT_LIVE }
+  if (!r) return { ok: false, message: 'That request no longer exists.' }
+  const g = await guard(r.staff_id)
+  if ('err' in g) return { ok: false, message: g.err! }
+  const { data: who } = await supabase.from('hr_staff').select('account_id').eq('id', r.staff_id).maybeSingle()
+  if (who?.account_id === g.viewer.id && !g.viewer.isAdmin) return { ok: false, message: "You can't approve your own request — an admin has to." }
+
+  // Claim it first, so two managers clicking at once can't both apply it.
+  const { data: claimed, error } = await supabase.from('hr_requests')
+    .update({ status: decision, decided_by: g.viewer.name, decided_at: new Date().toISOString() })
+    .eq('id', id).eq('status', 'pending').select('id')
+  if (error) return { ok: false, message: error.message }
+  if (!claimed?.length) return { ok: false, message: 'Already decided by someone else.' }
+  if (decision === 'rejected') return done('Rejected')
+
+  const at = (d: string, t: string) => new Date(`${d}T${t}:00+08:00`).toISOString()
+  let note = ''
+  if (r.req_type === 'change_shift') {
+    const { error: e } = await supabase.from('hr_roster').upsert({ staff_id: r.staff_id, work_date: r.work_date, start_time: r.start_time, end_time: r.end_time }, { onConflict: 'staff_id,work_date' })
+    note = e ? ` (roster not updated: ${e.message})` : ' — roster updated'
+  } else if (r.req_type === 'off_day') {
+    const { error: e } = await supabase.from('hr_roster').delete().eq('staff_id', r.staff_id).in('work_date', datesBetween(r.work_date, r.end_date ?? r.work_date))
+    note = e ? ` (roster not updated: ${e.message})` : ' — removed from roster'
+  } else if (r.req_type === 'incomplete') {
+    const { data: punch } = await supabase.from('hr_attendance').select('id, clock_in, clock_out').eq('staff_id', r.staff_id).eq('work_date', r.work_date).order('clock_in').limit(1).maybeSingle()
+    let e
+    if (punch) {
+      const up: Record<string, unknown> = {}
+      if (r.start_time) { up.clock_in = at(r.work_date, r.start_time); up.in_check = 'manual' }
+      if (r.end_time) {
+        // A clock-out earlier than the clock-in means it was after midnight.
+        let out = at(r.work_date, r.end_time)
+        if (out <= String(up.clock_in ?? punch.clock_in)) out = new Date(Date.parse(out) + 86400000).toISOString()
+        up.clock_out = out; up.out_check = 'manual'
+      }
+      ;({ error: e } = await supabase.from('hr_attendance').update(up).eq('id', punch.id))
+    } else {
+      if (!r.start_time) note = ' — no clock-in that day, so only the request is recorded'
+      else {
+        let out = r.end_time ? at(r.work_date, r.end_time) : null
+        if (out && out <= at(r.work_date, r.start_time)) out = new Date(Date.parse(out) + 86400000).toISOString()
+        ;({ error: e } = await supabase.from('hr_attendance').insert({
+          staff_id: r.staff_id, work_date: r.work_date, clock_in: at(r.work_date, r.start_time), in_check: 'manual',
+          clock_out: out, out_check: out ? 'manual' : null,
+        }))
+      }
+    }
+    if (!note) note = e ? ` (attendance not updated: ${e.message})` : ' — attendance corrected'
+  }
+  return done('✓ Approved' + note)
+}
+
+// ---------------- Public holidays ----------------
+export async function addHoliday(f: { date: string; name: string; states: string[] }): Promise<Res> {
+  const viewer = await getViewer()
+  if (!viewer?.isAdmin) return { ok: false, message: 'Only admins can change holidays.' }
+  if (!(await hrTablesReady())) return { ok: false, message: NOT_LIVE }
+  const name = text(f.name, 80)
+  const states = (f.states ?? []).filter(s => ['SGR', 'KUL', 'JHR', 'PNG'].includes(s))
+  if (!isDate(f.date) || !name || !states.length) return { ok: false, message: 'Give a date, a name and at least one state.' }
+  const { error } = await supabase.from('hr_holidays').upsert({ date: f.date, name, states, provisional: false }, { onConflict: 'date,name' })
+  return error ? { ok: false, message: error.message } : done('✓ Holiday saved')
+}
+
+export async function deleteHoliday(id: number): Promise<Res> {
+  const viewer = await getViewer()
+  if (!viewer?.isAdmin) return { ok: false, message: 'Only admins can change holidays.' }
+  if (!(await hrTablesReady())) return { ok: false, message: NOT_LIVE }
+  const { error } = await supabase.from('hr_holidays').delete().eq('id', id)
+  return error ? { ok: false, message: error.message } : done('✓ Holiday removed')
 }

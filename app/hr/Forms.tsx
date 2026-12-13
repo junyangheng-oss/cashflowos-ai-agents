@@ -5,6 +5,9 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { BRANCHES } from '@/lib/access'
+import { addHoliday, addRequest, decideRequest, deleteHoliday } from './actions'
+import { submitRequest } from '../clock/actions'
+import { REQ_TYPES } from '@/lib/hr-req-types'
 import { addDoc, addLeave, addSiteWifi, addStaff, clearSiteWifi, decideLeave, deleteDoc, linkAccount, saveRoster, saveSiteLocation, savePayroll, updateStaff } from './actions'
 
 type Opt = { id: number; name: string }
@@ -301,6 +304,78 @@ export function LinkAccount({ staffId, current, accounts }: { staffId: number; c
         {accounts.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
       </select>
       <button className="btn mini-btn" disabled={pending || v === (current ?? '')} onClick={() => run(() => linkAccount(staffId, v || null))}>Save</button>
+      {msg ? <span className="rowedit-msg">{msg}</span> : null}
+    </span>
+  )
+}
+
+// ---- Attendance request (short hours, incomplete entry, absent, change shift, off day) ----
+// mode "self": staff asking for themselves on the Clock in page; "staff": a manager filing for someone.
+export function RequestForm({ mode, staff = [] }: { mode: 'self' | 'staff'; staff?: Opt[] }) {
+  const { msg, pending, run } = useSave()
+  const blank = { staff_id: String(staff[0]?.id ?? ''), req_type: 'short_hours', work_date: '', end_date: '', start_time: '', end_time: '', reason: '' }
+  const [f, setF] = useState(blank)
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
+  const t = f.req_type
+  const times = t === 'short_hours' || t === 'change_shift' || t === 'incomplete'
+  const multi = t === 'absent' || t === 'off_day'
+  const lbl = t === 'short_hours' ? ['Away from', 'Away until'] : t === 'change_shift' ? ['New start', 'New end'] : ['Real clock-in', 'Real clock-out']
+  const submit = () => run(() => (mode === 'self' ? submitRequest(f) : addRequest(Number(f.staff_id), f)), () => setF({ ...blank, staff_id: f.staff_id }))
+  return (
+    <div style={row}>
+      {mode === 'staff' ? (
+        <Field label="Staff"><select value={f.staff_id} onChange={set('staff_id')}>{staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+      ) : null}
+      <Field label="Request"><select value={t} onChange={set('req_type')}>{REQ_TYPES.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}</select></Field>
+      <Field label={multi ? 'From date' : 'Date'}><input type="date" value={f.work_date} onChange={set('work_date')} /></Field>
+      {multi ? <Field label="To date (optional)"><input type="date" value={f.end_date} onChange={set('end_date')} /></Field> : null}
+      {times ? <Field label={lbl[0]}><input type="time" value={f.start_time} onChange={set('start_time')} /></Field> : null}
+      {times ? <Field label={lbl[1]}><input type="time" value={f.end_time} onChange={set('end_time')} /></Field> : null}
+      <Field label="Reason"><input value={f.reason} onChange={set('reason')} placeholder="Why?" style={{ minWidth: 200 }} /></Field>
+      <button className="btn" disabled={pending} onClick={submit}>Send request</button>
+      <p className="cap" style={{ flexBasis: '100%', margin: 0 }}>{REQ_TYPES.find(r => r.key === t)?.hint}</p>
+      {msg ? <span className="rowedit-msg">{msg}</span> : null}
+    </div>
+  )
+}
+
+export function DecideRequest({ id }: { id: number }) {
+  const { msg, pending, run } = useSave()
+  if (msg.startsWith('✓') || msg === 'Rejected') return <span className="rowedit-msg">{msg}</span>
+  return (
+    <span className="rowedit">
+      <button className="btn mini-btn" disabled={pending} onClick={() => run(() => decideRequest(id, 'approved'))}>Approve</button>
+      <button className="btn ghost mini-btn" disabled={pending} onClick={() => run(() => decideRequest(id, 'rejected'))}>Reject</button>
+      {msg ? <span className="rowedit-msg">{msg}</span> : null}
+    </span>
+  )
+}
+
+// ---- Public holidays (admins) ----
+export function AddHolidayForm() {
+  const { msg, pending, run } = useSave()
+  const [f, setF] = useState({ date: '', name: '', states: ['SGR', 'KUL', 'JHR', 'PNG'] })
+  const toggle = (s: string) => setF({ ...f, states: f.states.includes(s) ? f.states.filter(x => x !== s) : [...f.states, s] })
+  return (
+    <div style={row}>
+      <Field label="Date"><input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></Field>
+      <Field label="Name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. Special holiday" /></Field>
+      <span className="rowedit">
+        {[['SGR', 'Selangor'], ['KUL', 'KL'], ['JHR', 'Johor'], ['PNG', 'Penang']].map(([k, l]) => (
+          <label key={k} style={{ fontSize: 13 }}><input type="checkbox" checked={f.states.includes(k)} onChange={() => toggle(k)} /> {l}</label>
+        ))}
+      </span>
+      <button className="btn" disabled={pending} onClick={() => run(() => addHoliday(f), () => setF({ ...f, date: '', name: '' }))}>Add holiday</button>
+      {msg ? <span className="rowedit-msg">{msg}</span> : null}
+    </div>
+  )
+}
+
+export function DeleteHoliday({ id }: { id: number }) {
+  const { msg, pending, run } = useSave()
+  return (
+    <span className="rowedit">
+      <button className="btn ghost mini-btn" disabled={pending} onClick={() => confirm('Remove this holiday?') && run(() => deleteHoliday(id))}>Remove</button>
       {msg ? <span className="rowedit-msg">{msg}</span> : null}
     </span>
   )
