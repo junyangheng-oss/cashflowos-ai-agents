@@ -11,7 +11,8 @@ import ClockButton from './ClockButton'
 
 export const dynamic = 'force-dynamic'
 
-export default async function Clock() {
+export default async function Clock({ searchParams }: { searchParams: Promise<{ req?: string; d?: string }> }) {
+  const sp = await searchParams
   const viewer = await getViewer()
   if (!viewer) redirect('/login')
   const live = await hrTablesReady()
@@ -19,6 +20,7 @@ export default async function Clock() {
 
   let staff: { id: number; name: string; branch: string } | null = null
   let shift: Roster | undefined
+  let week: Roster[] = []
   let punches: Attendance[] = []
   let myReqs: HrRequest[] = []
   let holidays: Holiday[] = GAZETTED
@@ -27,14 +29,15 @@ export default async function Clock() {
     staff = data
     if (staff) {
       const [r, a, q, ho] = await Promise.all([
-        supabase.from('hr_roster').select('*').eq('staff_id', staff.id).eq('work_date', today).maybeSingle(),
+        supabase.from('hr_roster').select('*').eq('staff_id', staff.id).gte('work_date', addDays(today, -7)).lte('work_date', today),
         supabase.from('hr_attendance').select('id, staff_id, work_date, clock_in, clock_out, in_check, out_check, in_distance_m, in_photo').eq('staff_id', staff.id).gte('work_date', addDays(today, -6)).order('clock_in', { ascending: false }),
         supabase.from('hr_requests').select('*').eq('staff_id', staff.id).gte('created_at', new Date(Date.now() - 45 * 86400000).toISOString()).order('created_at', { ascending: false }),
         supabase.from('hr_holidays').select('*').gte('date', today).lte('date', addDays(today, 1)),
       ])
       myReqs = (q.data ?? []) as HrRequest[]
       if (!ho.error) holidays = (ho.data ?? []) as Holiday[]
-      shift = (r.data ?? undefined) as Roster | undefined
+      week = (r.data ?? []) as Roster[]
+      shift = week.find(x => x.work_date === today)
       punches = (a.data ?? []) as Attendance[]
     }
   }
@@ -67,9 +70,9 @@ export default async function Clock() {
       {(!live || staff) ? <ClockButton clockedIn={!!open} /> : null}
 
       {(!live || staff) ? (
-        <details style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 13, padding: 14, margin: '18px 0 0' }}>
+        <details id="request" open={!!sp.req} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 13, padding: 14, margin: '18px 0 0' }}>
           <summary style={{ cursor: 'pointer', fontWeight: 600 }}>📨 Ask for short hours, a missed clock-in, absence, shift change or off day</summary>
-          <RequestForm mode="self" />
+          <RequestForm key={`${sp.req}-${sp.d}`} mode="self" initial={{ req_type: sp.req, work_date: sp.d && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? sp.d : undefined }} />
         </details>
       ) : null}
 
@@ -98,14 +101,20 @@ export default async function Clock() {
             <thead><tr><th>Day</th><th>In</th><th>Out</th><th>Hours</th><th>Note</th></tr></thead>
             <tbody>
               {punches.map(p => {
-                const l = lateness(p, p.work_date === today ? shift : undefined)
+                const l = lateness(p, week.find(x => x.work_date === p.work_date))
+                const asked = myReqs.some(q => q.work_date === p.work_date && q.req_type === 'short_hours' && q.status !== 'rejected')
                 return (
                   <tr key={p.id}>
                     <td data-label="Day">{fmtDay(p.work_date)}</td>
                     <td data-label="In">{myTimeOf(p.clock_in)}</td>
                     <td data-label="Out">{p.clock_out ? myTimeOf(p.clock_out) : '—'}</td>
                     <td data-label="Hours">{p.clock_out ? hoursOf(p).toFixed(1) : '—'}</td>
-                    <td data-label="Note">{l.lateMin ? <span className="pill overdue">late {l.lateMin}m</span> : null}</td>
+                    <td data-label="Note">
+                      {l.lateMin ? <span className="pill overdue">in {l.lateMin}m late</span> : null}
+                      {l.earlyMin ? <span className="pill pending" style={{ marginLeft: 4 }}>out {l.earlyMin}m early</span> : null}
+                      {(l.lateMin || l.earlyMin) && !asked ? <a href={`/clock?req=short_hours&d=${p.work_date}#request`} style={{ marginLeft: 6 }}>Ask to excuse</a> : null}
+                      {asked ? <span className="cap" style={{ marginLeft: 6 }}>excuse requested</span> : null}
+                    </td>
                   </tr>
                 )
               })}

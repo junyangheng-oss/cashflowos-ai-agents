@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { canSeeBranch, getViewer } from '@/lib/auth'
 import { BRANCH_CODES, effectiveLevel } from '@/lib/access'
 import { DOC_TYPES, LEAVE_TYPES, epfEmployer, hrTablesReady } from '@/lib/hr'
-import { validRequest } from '@/lib/hr-requests'
+import { attachPunch, validRequest } from '@/lib/hr-requests'
 
 type Res = { ok: boolean; message: string }
 const NOT_LIVE = 'This is the preview. Saving starts after you approve go-live.'
@@ -207,7 +207,10 @@ export async function addRequest(staffId: number, f: Parameters<typeof validRequ
   if ('err' in g) return { ok: false, message: g.err! }
   const v = await validRequest(f)
   if ('err' in v) return { ok: false, message: v.err! }
-  const { error } = await supabase.from('hr_requests').insert({ ...v.row, staff_id: staffId, requested_by: g.viewer.id })
+  const row = { ...v.row }
+  const bad = await attachPunch(staffId, row)
+  if (bad) return { ok: false, message: bad }
+  const { error } = await supabase.from('hr_requests').insert({ ...row, staff_id: staffId, requested_by: g.viewer.id })
   return error ? { ok: false, message: error.message } : done('✓ Request added — waiting for approval')
 }
 
@@ -221,7 +224,7 @@ const datesBetween = (a: string, b: string) => {
 //   incomplete   -> fills in the missing clock-in / clock-out
 //   change_shift -> that day's roster becomes the new shift
 //   off_day      -> that day (or days) removed from the roster
-//   short_hours / absent -> no late / early / missed flag that day
+//   short_hours (clocked in late / out early) / absent -> no late / early / missed flag that day
 export async function decideRequest(id: number, decision: 'approved' | 'rejected'): Promise<Res> {
   if (decision !== 'approved' && decision !== 'rejected') return { ok: false, message: 'Bad decision.' }
   const { data: r } = await supabase.from('hr_requests').select('*').eq('id', id).maybeSingle()

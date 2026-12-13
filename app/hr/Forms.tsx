@@ -311,15 +311,15 @@ export function LinkAccount({ staffId, current, accounts }: { staffId: number; c
 
 // ---- Attendance request (short hours, incomplete entry, absent, change shift, off day) ----
 // mode "self": staff asking for themselves on the Clock in page; "staff": a manager filing for someone.
-export function RequestForm({ mode, staff = [] }: { mode: 'self' | 'staff'; staff?: Opt[] }) {
+export function RequestForm({ mode, staff = [], initial }: { mode: 'self' | 'staff'; staff?: Opt[]; initial?: { req_type?: string; work_date?: string } }) {
   const { msg, pending, run } = useSave()
-  const blank = { staff_id: String(staff[0]?.id ?? ''), req_type: 'short_hours', work_date: '', end_date: '', start_time: '', end_time: '', reason: '' }
+  const blank = { staff_id: String(staff[0]?.id ?? ''), req_type: initial?.req_type || 'short_hours', work_date: initial?.work_date || '', end_date: '', start_time: '', end_time: '', reason: '' }
   const [f, setF] = useState(blank)
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
   const t = f.req_type
-  const times = t === 'short_hours' || t === 'change_shift' || t === 'incomplete'
+  const times = t === 'change_shift' || t === 'incomplete'
   const multi = t === 'absent' || t === 'off_day'
-  const lbl = t === 'short_hours' ? ['Away from', 'Away until'] : t === 'change_shift' ? ['New start', 'New end'] : ['Real clock-in', 'Real clock-out']
+  const lbl = t === 'change_shift' ? ['New start', 'New end'] : ['Real clock-in', 'Real clock-out']
   const submit = () => run(() => (mode === 'self' ? submitRequest(f) : addRequest(Number(f.staff_id), f)), () => setF({ ...blank, staff_id: f.staff_id }))
   return (
     <div style={row}>

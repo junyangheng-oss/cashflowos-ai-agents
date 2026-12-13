@@ -287,7 +287,22 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
                       <td data-label="Staff">{s?.name}</td>
                       <td data-label="Branch">{branchName(s?.branch)}</td>
                       <td data-label="Request"><b>{reqLabel(r.req_type)}</b></td>
-                      <td data-label="When">{reqWhen(r)}</td>
+                      <td data-label="When">
+                        {r.req_type === 'short_hours' ? (() => {
+                          const sh = shiftOf(r.staff_id, r.work_date)
+                          const m = (x: string) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5))
+                          const late = sh && r.start_time ? m(r.start_time) - m(sh.start_time) : 0
+                          const early = sh && r.end_time ? m(sh.end_time) - m(r.end_time) : 0
+                          return (
+                            <>
+                              {reqWhen({ ...r, start_time: null, end_time: null })}<br />
+                              <span className="cap">Clocked {r.start_time ?? '?'}–{r.end_time ?? 'not out'} · shift {sh ? `${sh.start_time}–${sh.end_time}` : 'not rostered'}</span>
+                              {late > 0 ? <span className="pill overdue" style={{ marginLeft: 4 }}>in {late}m late</span> : null}
+                              {early > 0 ? <span className="pill pending" style={{ marginLeft: 4 }}>out {early}m early</span> : null}
+                            </>
+                          )
+                        })() : reqWhen(r)}
+                      </td>
                       <td data-label="Reason">{r.reason}</td>
                       <td>{canEdit ? <DecideRequest id={r.id} /> : null}</td>
                     </tr>

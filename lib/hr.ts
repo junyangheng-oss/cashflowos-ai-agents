@@ -300,15 +300,14 @@ function sampleData(): HrData {
     { branch: 'CHERAS', lat: 3.0806, lng: 101.7587, radius_m: 150, wifi_ips: ['203.0.113.10'] },
     { branch: 'KL', lat: 3.1062, lng: 101.6866, radius_m: 150, wifi_ips: [] },
   ]
-  const tmr = addDays(today, 1)
   const mkReq = (id: number, staff_id: number, req_type: ReqType, work_date: string, o: Partial<HrRequest> = {}): HrRequest =>
     ({ id, staff_id, req_type, work_date, end_date: null, start_time: null, end_time: null, reason: null, status: 'pending', decided_by: null, created_at: new Date().toISOString(), ...o })
   const requests: HrRequest[] = [
     mkReq(1, 2, 'incomplete', yest, { start_time: '10:00', end_time: '19:00', reason: 'Phone battery died, forgot to clock out' }),
-    mkReq(2, 1, 'short_hours', tmr, { start_time: '17:00', end_time: '19:00', reason: "Child's school event" }),
+    mkReq(2, 2, 'short_hours', yest, { start_time: '10:22', end_time: '18:30', reason: 'Took my child to the clinic in the morning, left early to fetch from school' }),
     mkReq(3, 3, 'change_shift', addDays(today, 2), { start_time: '12:00', end_time: '21:00', reason: 'Late patient list' }),
     mkReq(4, 5, 'off_day', addDays(today, 3), { reason: 'Family matter' }),
-    mkReq(5, 2, 'absent', yest, { reason: 'Car broke down', status: 'approved', decided_by: 'SAMPLE Siti' }),
+    mkReq(5, 6, 'absent', yest, { reason: 'Car broke down', status: 'approved', decided_by: 'SAMPLE Siti' }),
   ]
   return { sample: true, staff, leave, payroll, docs, sites, roster, attendance, requests, holidays: GAZETTED }
 }
