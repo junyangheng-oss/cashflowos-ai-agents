@@ -102,12 +102,17 @@ export function OrderForm({ items, hqStock, branches, branch, customers }: {
 
 export function CancelOrder({ id, label }: { id: number; label: string }) {
   const { msg, pending, run } = useSave()
+  const [ask, setAsk] = useState(false)
+  const [why, setWhy] = useState('')
   return (
-    <span>
-      <button className="btn ghost mini-btn" disabled={pending} onClick={() => {
-        const why = window.prompt(`${label}? Reason (optional):`)
-        if (why !== null) run(() => cancelOrder(id, why))
-      }}>{label}</button>
+    <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+      {ask ? (
+        <>
+          <input className="mini" style={{ width: 220 }} placeholder="Reason (optional)" value={why} onChange={e => setWhy(e.target.value)} />
+          <button className="btn mini-btn" disabled={pending} onClick={() => run(() => cancelOrder(id, why), () => setAsk(false))}>Yes, {label.toLowerCase()}</button>
+          <button className="btn ghost mini-btn" onClick={() => setAsk(false)}>Keep it</button>
+        </>
+      ) : <button className="btn ghost mini-btn" onClick={() => setAsk(true)}>{label}</button>}
       <Msg msg={msg} />
     </span>
   )
@@ -142,17 +147,25 @@ export function DoForm({ orderId, lines }: { orderId: number; lines: { item_id: 
 
 export function DoActions({ id, status, hq, mine }: { id: number; status: string; hq: boolean; mine: boolean }) {
   const { msg, pending, run } = useSave()
+  const [ask, setAsk] = useState<'' | 'dispatch' | 'receive'>('')
+  const sure = (text: string, go: () => void) => (
+    <>
+      <span style={{ fontSize: 13 }}>{text}</span>
+      <button className="btn mini-btn" disabled={pending} onClick={go}>Yes</button>
+      <button className="btn ghost mini-btn" onClick={() => setAsk('')}>No</button>
+    </>
+  )
   return (
     <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-      {status === 'draft' && hq ? (
+      {status === 'draft' && hq ? (ask === 'dispatch' ? sure('Dispatch now? The stock is taken out of HQ.', () => run(() => dispatchDo(id), () => setAsk(''))) : (
         <>
-          <button className="btn mini-btn" disabled={pending} onClick={() => { if (window.confirm('Dispatch now? The stock is taken out of HQ.')) run(() => dispatchDo(id)) }}>🚚 Dispatch</button>
-          <button className="btn ghost mini-btn" disabled={pending} onClick={() => run(() => cancelDo(id))}>Cancel</button>
+          <button className="btn mini-btn" disabled={pending} onClick={() => setAsk('dispatch')}>🚚 Dispatch</button>
+          <button className="btn ghost mini-btn" disabled={pending} onClick={() => run(() => cancelDo(id))}>Cancel DO</button>
         </>
-      ) : null}
-      {status === 'dispatched' && mine ? (
-        <button className="btn mini-btn" disabled={pending} onClick={() => { if (window.confirm('Confirm everything on this DO arrived? It is added to your stock.')) run(() => receiveDo(id)) }}>✓ Received</button>
-      ) : null}
+      )) : null}
+      {status === 'dispatched' && mine ? (ask === 'receive' ? sure('Everything on this DO arrived? It goes into your stock.', () => run(() => receiveDo(id), () => setAsk(''))) : (
+        <button className="btn mini-btn" disabled={pending} onClick={() => setAsk('receive')}>✓ Received</button>
+      )) : null}
       <Msg msg={msg} />
     </span>
   )
@@ -194,14 +207,23 @@ export function InvoiceForm({ doId, buyerType, markup, lines }: {
 export function InvoiceActions({ id }: { id: number }) {
   const { msg, pending, run } = useSave()
   const [date, setDate] = useState(today())
+  const [voiding, setVoiding] = useState(false)
+  const [why, setWhy] = useState('')
   return (
     <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-      <input className="mini" type="date" style={{ width: 140 }} value={date} onChange={e => setDate(e.target.value)} aria-label="Paid on" />
-      <button className="btn mini-btn" disabled={pending} onClick={() => run(() => markInvoicePaid(id, date))}>✓ Mark paid</button>
-      <button className="btn ghost mini-btn" disabled={pending} onClick={() => {
-        const why = window.prompt('Void this invoice? Reason:')
-        if (why) run(() => voidInvoice(id, why))
-      }}>Void</button>
+      {voiding ? (
+        <>
+          <input className="mini" style={{ width: 180 }} placeholder="Why void?" value={why} onChange={e => setWhy(e.target.value)} />
+          <button className="btn mini-btn" disabled={pending || !why.trim()} onClick={() => run(() => voidInvoice(id, why), () => setVoiding(false))}>Void it</button>
+          <button className="btn ghost mini-btn" onClick={() => setVoiding(false)}>Keep</button>
+        </>
+      ) : (
+        <>
+          <input className="mini" type="date" style={{ width: 140 }} value={date} onChange={e => setDate(e.target.value)} aria-label="Paid on" />
+          <button className="btn mini-btn" disabled={pending} onClick={() => run(() => markInvoicePaid(id, date))}>✓ Mark paid</button>
+          <button className="btn ghost mini-btn" disabled={pending} onClick={() => setVoiding(true)}>Void</button>
+        </>
+      )}
       <Msg msg={msg} />
     </span>
   )

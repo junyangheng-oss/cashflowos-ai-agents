@@ -57,7 +57,7 @@ create index if not exists inv_dos_order on public.inv_dos (order_id);
 
 create table if not exists public.inv_invoices (
   id          bigserial primary key,
-  do_id       bigint not null unique references public.inv_dos(id) on delete restrict,
+  do_id       bigint not null references public.inv_dos(id) on delete restrict,
   buyer_type  text not null,
   branch      text,
   customer_id bigint references public.inv_customers(id) on delete restrict,
@@ -74,6 +74,9 @@ create table if not exists public.inv_invoices (
   updated_at  timestamptz not null default now()
 );
 create index if not exists inv_invoices_status on public.inv_invoices (status, created_at desc);
+-- One live invoice per delivery order; a voided one can be re-issued.
+alter table public.inv_invoices drop constraint if exists inv_invoices_do_id_key;
+create unique index if not exists inv_invoices_one_live on public.inv_invoices (do_id) where status <> 'void';
 
 -- Dispatch a delivery order in ONE transaction: take every line from the HQ store
 -- (oldest expiry first), remember which batches went, mark it dispatched. If any

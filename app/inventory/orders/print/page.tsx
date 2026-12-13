@@ -30,7 +30,7 @@ export default async function PrintDoc({ searchParams }: { searchParams: Promise
   const allowed = hq || (doc.buyer_type === 'branch' && (viewer.allBranches || doc.branch === viewer.branch))
   if (!allowed) notFound()
 
-  const hqCo: Company = od.companies.HQ ?? {}
+  const hqCo: Company = { name: 'Smileage Dental (HQ)', ...(od.companies.HQ ?? {}) }
   const cust = od.customers.find(c => c.id === doc.customer_id)
   const buyerCo: Company = doc.buyer_type === 'branch'
     ? { name: branchName(doc.branch), ...(od.companies[doc.branch ?? ''] ?? {}) }

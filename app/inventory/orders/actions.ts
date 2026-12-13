@@ -208,7 +208,9 @@ async function postToCash(inv: { id: number; buyer_type: string; branch: string 
     due_date: inv.due_date, branch: inv.branch,
     meta: { category: 'HQ supplies · inter-company', ref: no, billed_to: branchName(inv.branch), intercompany: true, source: 'inventory' },
   })
-  return supabase.from('records').upsert(rows, { onConflict: 'source_key' })
+  // records.source_key has a partial unique index, so clear any old copy and insert (no upsert).
+  await supabase.from('records').delete().in('source_key', recKeys(inv.id))
+  return supabase.from('records').insert(rows)
 }
 
 async function setCashStatus(id: number, status: string, paidDate?: string) {
@@ -223,7 +225,7 @@ export async function createInvoice(doId: number, f: { due_date?: string; notes?
   if ('err' in g) return { ok: false, message: g.err! }
   const { data: d } = await supabase.from('inv_dos').select('*').eq('id', doId).maybeSingle()
   if (!d || !['dispatched', 'received'].includes(d.status)) return { ok: false, message: 'Dispatch the delivery order first.' }
-  const { data: exists } = await supabase.from('inv_invoices').select('id').eq('do_id', doId).maybeSingle()
+  const { data: exists } = await supabase.from('inv_invoices').select('id').eq('do_id', doId).neq('status', 'void').maybeSingle()
   if (exists) return { ok: false, message: `${invNo(exists.id)} already bills this delivery.` }
   let markup = 0
   if (d.buyer_type === 'customer') {

@@ -84,7 +84,7 @@ export default async function HqOrders({ searchParams }: { searchParams: Promise
         {o.notes ? <p style={{ fontSize: 13, margin: '4px 0' }}>📝 {o.notes}</p> : null}
         {o.hq_note ? <p style={{ fontSize: 13, margin: '4px 0' }}>HQ: {o.hq_note}</p> : null}
         {withPack ? (
-          <DoForm orderId={o.id} lines={left.filter(l => l.left > 0).map(l => ({ item_id: l.item_id, name: name(l.item_id), unit: unit(l.item_id), left: l.left, hq: hqStock[l.item_id] ?? 0 }))} />
+          <DoForm key={`${o.id}-${left.map(l => l.left).join('-')}`} orderId={o.id} lines={left.filter(l => l.left > 0).map(l => ({ item_id: l.item_id, name: name(l.item_id), unit: unit(l.item_id), left: l.left, hq: hqStock[l.item_id] ?? 0 }))} />
         ) : (
           <table className="tbl" style={{ marginTop: 6 }}>
             <thead><tr><th>Item</th><th>Ordered</th><th>Sent</th></tr></thead>
