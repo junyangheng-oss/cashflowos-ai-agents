@@ -46,7 +46,7 @@ export function Fold({ title, children, open }: { title: string; children: React
 }
 
 // Type-to-search picker: only the matches are drawn, so 1,000+ items stay fast.
-function ItemSelect({ items, value, onChange }: { items: ItemOpt[]; value: string; onChange: (v: string) => void }) {
+export function ItemSelect({ items, value, onChange }: { items: ItemOpt[]; value: string; onChange: (v: string) => void }) {
   const cur = items.find(i => String(i.id) === value)
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)

@@ -17,7 +17,7 @@ const SECTIONS = [
   { key: 'stock', label: '📦 Stock' },
   { key: 'log', label: '✋ Usage log' },
   { key: 'expiry', label: '⏳ Expiry' },
-  { key: 'orders', label: '🛒 Purchase orders' },
+  { key: 'orders', label: '🛒 Supplier POs' },
   { key: 'count', label: '🧮 Stock count' },
   { key: 'items', label: '🗂 Items & suppliers' },
   { key: 'equipment', label: '🦷 Equipment' },
@@ -44,6 +44,8 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const { viewer, level } = await requireTab('inventory')
   const canEdit = level === 'edit'
   const canApprove = viewer.isAdmin || viewer.canApprove
+  // Only HQ buys from suppliers; branches order from HQ (/inventory/orders).
+  const isHqViewer = viewer.allBranches || viewer.branch === 'HQ'
   const sp = await searchParams
   const section: SectionKey = (SECTIONS.find(x => x.key === sp.s)?.key ?? 'stock') as SectionKey
 
@@ -94,8 +96,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   )
   const moreNote = (n: number) => (n > LIMIT ? <p className="cap" style={{ margin: '8px 0' }}>Showing the first {LIMIT} of {n} items. Search or pick a type to find others.</p> : null)
 
-  // Low-stock items at the branch being worked on, ready to drop into a PO.
-  const lowHere = a.low.filter(l => l.branch === workBranch).map(l => ({ item_id: l.item.id, qty: Math.max(1, Math.ceil(l.min * 2 - l.qty)) }))
+  const lowHqHere = alerts(data, ['HQ']).low.filter(l => l.branch === 'HQ').map(l => ({ item_id: l.item.id, qty: Math.max(1, Math.ceil(l.min * 2 - l.qty)) }))
 
   return (
     <>
@@ -118,7 +119,8 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
       </div>
 
       <Link href={`/inventory/scan${pick ? `?b=${pick}` : ''}`} className="btn" style={{ textDecoration: 'none', display: 'inline-block', marginTop: 4 }}>📷 Scan barcode — stock in / out</Link>{' '}
-      <Link href="/inventory/labels" className="btn ghost" style={{ textDecoration: 'none', display: 'inline-block', marginTop: 4 }}>🏷 Print barcode labels</Link>
+      <Link href="/inventory/labels" className="btn ghost" style={{ textDecoration: 'none', display: 'inline-block', marginTop: 4 }}>🏷 Print barcode labels</Link>{' '}
+      <Link href="/inventory/orders" className="btn ghost" style={{ textDecoration: 'none', display: 'inline-block', marginTop: 4 }}>🏬 {isHqViewer ? 'HQ orders, DOs & invoices' : 'Order from HQ'}</Link>
 
       <nav style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '18px 0 6px' }}>
         {SECTIONS.map(x => (
@@ -287,9 +289,15 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
       {/* ---------------- PURCHASE ORDERS ---------------- */}
       {section === 'orders' ? (
         <>
-          <PoForm key={`po-${workBranch}`} items={itemOpts} suppliers={data.suppliers.map(s => ({ id: s.id, name: s.name }))} branches={myBranches} branch={workBranch} prefill={sp.low ? lowHere : undefined} />
-          {!sp.low && lowHere.length ? (
-            <p className="rowedit-msg">⚠️ {lowHere.length} item{lowHere.length === 1 ? ' is' : 's are'} low at {shortName(workBranch)} — <Link href={link({ low: '1' })}>start a PO with them filled in</Link>.</p>
+          {isHqViewer ? (
+            <PoForm key="po-HQ" items={itemOpts} suppliers={data.suppliers.map(s => ({ id: s.id, name: s.name }))} branches={['HQ']} branch="HQ" prefill={sp.low ? lowHqHere : undefined} />
+          ) : (
+            <div style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 13, padding: 14, margin: '12px 0' }}>
+              Branches order supplies from HQ, and HQ buys from suppliers. <Link href="/inventory/orders" className="btn mini-btn" style={{ textDecoration: 'none', marginLeft: 6 }}>🏬 Order from HQ</Link>
+            </div>
+          )}
+          {isHqViewer && !sp.low && lowHqHere.length ? (
+            <p className="rowedit-msg">⚠️ {lowHqHere.length} item{lowHqHere.length === 1 ? ' is' : 's are'} low at the HQ store — <Link href={link({ low: '1' })}>start a PO with them filled in</Link>.</p>
           ) : null}
           {pos.length === 0 ? <div className="empty">No purchase orders yet.</div> : pos.map(p => {
             const st = PO_STATUS[p.status] ?? { label: p.status, pill: '' }

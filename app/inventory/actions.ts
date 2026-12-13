@@ -85,6 +85,8 @@ export async function saveCount(branch: string, counts: { item_id: number; count
 export async function createPo(f: { supplier_id: string; branch: string; notes?: string; lines: { item_id: string; qty: string; unit_cost: string }[] }): Promise<Res> {
   const g = await guard('view', f.branch)
   if ('err' in g) return { ok: false, message: g.err! }
+  // Only HQ buys from suppliers; branches order from HQ (HQ orders page).
+  if (f.branch !== 'HQ' || !(g.viewer.allBranches || g.viewer.branch === 'HQ')) return { ok: false, message: 'Only HQ orders from suppliers. Branches: use 🏬 Order from HQ.' }
   const lines: PoLine[] = f.lines
     .map(l => ({ item_id: Number(l.item_id), qty: n(l.qty), unit_cost: n(l.unit_cost) || 0 }))
     .filter(l => l.item_id > 0 && l.qty > 0)
