@@ -32,6 +32,7 @@ export type PaySettings = {
   no_statutory?: boolean     // e.g. a doctor paid as a contractor
   skbbk?: boolean
   epf_ee_pct?: number        // default 11
+  leave_ent?: Record<string, Record<string, { entitled: number; bf: number; adj: number }>> // per year, per leave type (from Worksy)
   ytd?: { year: number; upto: string; income: number; epf: number; pcb: number; zakat: number } // figures take-on (before this app)
 }
 

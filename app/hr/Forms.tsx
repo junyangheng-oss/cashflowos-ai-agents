@@ -1,5 +1,6 @@
 'use client'
 
+import { LEAVE_LABEL, LEAVE_TYPES } from '@/lib/hr-leave-types'
 // HR forms. Every save is re-checked on the server (app/hr/actions.ts). In the
 // preview (tables not created yet) each save answers "Saving starts after go-live".
 import { useState, useTransition } from 'react'
@@ -122,7 +123,7 @@ export function AddLeaveForm({ staff, fixedStaff }: { staff: Opt[]; fixedStaff?:
         )}
         <Field label="Type">
           <select className="mini" value={f.leave_type} onChange={set('leave_type')}>
-            <option value="annual">Annual</option><option value="medical">Medical (MC)</option><option value="emergency">Emergency</option><option value="unpaid">Unpaid</option>
+            {LEAVE_TYPES.map(t => <option key={t} value={t}>{LEAVE_LABEL[t]}</option>)}
           </select>
         </Field>
         <Field label="From"><input className="mini" type="date" value={f.start_date} onChange={set('start_date')} /></Field>

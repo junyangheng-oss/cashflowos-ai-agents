@@ -6,7 +6,7 @@ import { notFound } from 'next/navigation'
 import { requireTab, canSeeBranch } from '@/lib/auth'
 import { branchName } from '@/lib/access'
 import { rm } from '@/lib/records'
-import { daysUntil, entitlement, getHr, isSensitive, mask, payrollTotal, usedThisYear, yearsOfService } from '@/lib/hr'
+import { LEAVE_LABEL, daysUntil, getHr, leaveAllowance, isSensitive, mask, payrollTotal, usedThisYear, yearsOfService } from '@/lib/hr'
 import { AddDocForm, AddLeaveForm, DecideLeave, LinkAccount, StaffEditForm } from '../../Forms'
 import { supabase } from '@/lib/supabase'
 import PaySection from './PaySection'
@@ -24,7 +24,7 @@ export default async function StaffPage({ params }: { params: Promise<{ id: stri
   const leave = data.leave.filter(l => l.staff_id === s.id)
   const pay = data.payroll.filter(p => p.staff_id === s.id)
   const docs = data.docs.filter(d => d.staff_id === s.id)
-  const e = entitlement(s.start_date)
+  const la = leaveAllowance(s, 'annual'), lm = leaveAllowance(s, 'medical'), lh = leaveAllowance(s, 'hospitalisation')
   const yrs = yearsOfService(s.start_date)
   const me = [{ id: s.id, name: s.name }]
 
@@ -66,8 +66,8 @@ export default async function StaffPage({ params }: { params: Promise<{ id: stri
 
       <h2 style={{ margin: '22px 0 6px', fontSize: 17 }}>Leave {new Date().getUTCFullYear()}</h2>
       <p className="cap" style={{ marginTop: 0 }}>
-        Annual <b>{e.annual - usedThisYear(leave, s.id, 'annual')}</b> of {e.annual} left · Medical <b>{e.medical - usedThisYear(leave, s.id, 'medical')}</b> of {e.medical} left
-        {e.known ? '' : ' · set a start date for the correct entitlement'}
+        Annual <b>{la.total - usedThisYear(leave, s.id, 'annual')}</b> of {la.total} left · Medical <b>{lm.total - usedThisYear(leave, s.id, 'medical')}</b> of {lm.total} left · Hospitalisation <b>{lh.total - usedThisYear(leave, s.id, 'hospitalisation')}</b> of {lh.total} left
+        {la.known ? '' : ' · set a start date for the correct entitlement'}
       </p>
       {canEdit && s.status !== 'resigned' ? <AddLeaveForm staff={me} fixedStaff={s.id} /> : null}
       {leave.length ? (
@@ -76,7 +76,7 @@ export default async function StaffPage({ params }: { params: Promise<{ id: stri
           <tbody>
             {leave.map(l => (
               <tr key={l.id}>
-                <td data-label="Type">{l.leave_type}</td>
+                <td data-label="Type">{LEAVE_LABEL[l.leave_type] ?? l.leave_type}</td>
                 <td data-label="Dates">{l.start_date}{l.end_date !== l.start_date ? ` → ${l.end_date}` : ''}</td>
                 <td data-label="Days">{l.days}</td>
                 <td data-label="Reason">{l.reason || '—'}</td>

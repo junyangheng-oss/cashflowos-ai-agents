@@ -6,7 +6,7 @@ import Stat from '@/app/_components/Stat'
 import { requireTab, scopeRows } from '@/lib/auth'
 import { BRANCHES, branchName } from '@/lib/access'
 import { rm } from '@/lib/records'
-import { addDays, daysUntil, entitlement, excuse, getHr, hoursOf, lateness, mondayOf, myTimeOf, myToday, payrollTotal, reqLabel, reqWhen, usedThisYear, type Staff } from '@/lib/hr'
+import { LEAVE_LABEL, addDays, daysUntil, excuse, getHr, hoursOf, lateness, mondayOf, myTimeOf, myToday, leaveAllowance, payrollTotal, reqLabel, reqWhen, usedThisYear, type Staff } from '@/lib/hr'
 import { BRANCH_STATE, STATE_NAME, holidayFor, type StateCode } from '@/lib/holidays'
 import { AddDocForm, AddHolidayForm, AddLeaveForm, AddStaffForm, DecideLeave, DecideRequest, DeleteDoc, DeleteHoliday, RequestForm, RosterGrid, SiteSetup } from './Forms'
 import PayrollSection from './PayrollSection'
@@ -390,7 +390,7 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
                       <tr key={l.id}>
                         <td data-label="Staff">{s?.name}</td>
                         <td data-label="Branch">{branchName(s?.branch)}</td>
-                        <td data-label="Type">{l.leave_type}</td>
+                        <td data-label="Type">{LEAVE_LABEL[l.leave_type] ?? l.leave_type}</td>
                         <td data-label="Dates">{l.start_date}{l.end_date !== l.start_date ? ` → ${l.end_date}` : ''}</td>
                         <td data-label="Days">{l.days}</td>
                         <td data-label="Reason">{l.reason || '—'}</td>
@@ -404,19 +404,20 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
           ) : null}
 
           <h2 style={{ margin: '22px 0 10px', fontSize: 17 }}>Balances {new Date().getUTCFullYear()}</h2>
-          <p className="cap" style={{ marginTop: -4 }}>Malaysian minimum: annual 8 / 12 / 16 days and medical 14 / 18 / 22 days for under 2 / 2–5 / 5+ years.</p>
+          <p className="cap" style={{ marginTop: -4 }}>Each person’s own entitlement (brought over from Worksy, incl. carried-forward days) where known; otherwise the Malaysian minimum — annual 8 / 12 / 16 and medical 14 / 18 / 22 days for under 2 / 2–5 / 5+ years, hospitalisation 60.</p>
           <table className="tbl">
-            <thead><tr><th>Staff</th><th>Branch</th><th>Annual left</th><th>Medical left</th><th>Emergency used</th></tr></thead>
+            <thead><tr><th>Staff</th><th>Branch</th><th>Annual left</th><th>Medical left</th><th>Hospitalisation left</th><th>Emergency used</th></tr></thead>
             <tbody>
               {active.map(s => {
-                const e = entitlement(s.start_date)
-                const aUsed = usedThisYear(leave, s.id, 'annual'), mUsed = usedThisYear(leave, s.id, 'medical')
+                const a = leaveAllowance(s, 'annual'), md = leaveAllowance(s, 'medical'), h = leaveAllowance(s, 'hospitalisation')
+                const aUsed = usedThisYear(leave, s.id, 'annual'), mUsed = usedThisYear(leave, s.id, 'medical'), hUsed = usedThisYear(leave, s.id, 'hospitalisation')
                 return (
                   <tr key={s.id}>
-                    <td data-label="Staff"><Link href={`/hr/staff/${s.id}`}>{s.name}</Link>{e.known ? null : <span className="pill pending" style={{ marginLeft: 8 }}>set start date</span>}</td>
+                    <td data-label="Staff"><Link href={`/hr/staff/${s.id}`}>{s.name}</Link>{a.known ? null : <span className="pill pending" style={{ marginLeft: 8 }}>set start date</span>}</td>
                     <td data-label="Branch">{branchName(s.branch)}</td>
-                    <td data-label="Annual left"><b>{e.annual - aUsed}</b> / {e.annual}</td>
-                    <td data-label="Medical left"><b>{e.medical - mUsed}</b> / {e.medical}</td>
+                    <td data-label="Annual left"><b>{a.total - aUsed}</b> / {a.total}</td>
+                    <td data-label="Medical left"><b>{md.total - mUsed}</b> / {md.total}</td>
+                    <td data-label="Hospitalisation left"><b>{h.total - hUsed}</b> / {h.total}</td>
                     <td data-label="Emergency used">{usedThisYear(leave, s.id, 'emergency')}</td>
                   </tr>
                 )

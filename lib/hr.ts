@@ -141,7 +141,7 @@ export function distanceM(lat1: number, lng1: number, lat2: number, lng2: number
   return Math.round(2 * R * Math.asin(Math.sqrt(a)))
 }
 
-export const LEAVE_TYPES = ['annual', 'medical', 'emergency', 'unpaid'] as const
+export { LEAVE_TYPES, LEAVE_LABEL } from './hr-leave-types'
 export const DOC_TYPES = ['APC', 'Contract', 'Work permit', 'Other'] as const
 
 // ---- Sheet branch names -> app branch codes ("Smileage BMC" is Cheras) ----
@@ -177,6 +177,15 @@ export function entitlement(start: string | null): { annual: number; medical: nu
   if (y < 2) return { annual: 8, medical: 14, known: true }
   if (y < 5) return { annual: 12, medical: 18, known: true }
   return { annual: 16, medical: 22, known: true }
+}
+// Days allowed this year for a leave type: the person's own entitlement (carried over from
+// Worksy: entitled + brought forward + adjustment) when there is one, else the legal minimum.
+export function leaveAllowance(s: Staff, type: 'annual' | 'medical' | 'hospitalisation', year = new Date().getUTCFullYear()): { total: number; known: boolean; own: boolean } {
+  const own = s.pay?.leave_ent?.[String(year)]?.[type]
+  if (own) return { total: Number(own.entitled || 0) + Number(own.bf || 0) + Number(own.adj || 0), known: true, own: true }
+  if (type === 'hospitalisation') return { total: 60, known: true, own: false }
+  const e = entitlement(s.start_date)
+  return { total: e[type], known: e.known, own: false }
 }
 export function usedThisYear(leave: Leave[], staffId: number, type: string, year = new Date().getUTCFullYear()): number {
   return leave
