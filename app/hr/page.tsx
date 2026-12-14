@@ -34,6 +34,24 @@ const expiryPill = (d: number | null) =>
   : d <= 60 ? <span className="pill pending">{d} days left</span>
   : <span className="pill done">{d} days left</span>
 
+// Attendance colours (status → colour, emoji, label), in display order.
+const ATT = {
+  working: { label: 'Working now', emoji: '🟢', c: '#2e9e5b' },
+  late: { label: 'Late', emoji: '⏰', c: '#d08a1e' },
+  missed: { label: 'No clock-in', emoji: '❌', c: '#d0453a' },
+  early: { label: 'Left early', emoji: '🏃', c: '#e06b2d' },
+  ontime: { label: 'On time', emoji: '✅', c: '#3a8f8a' },
+  excused: { label: 'Excused', emoji: '📝', c: '#4a7bd0' },
+  holiday: { label: 'Public holiday', emoji: '🎌', c: '#8a5cc7' },
+  upcoming: { label: 'Shift not started', emoji: '🕒', c: '#8c8c8c' },
+} as const
+type AttKey = keyof typeof ATT
+const ATT_ORDER = Object.keys(ATT) as AttKey[]
+const chip = (c: string, small = false): React.CSSProperties => ({
+  display: 'inline-flex', alignItems: 'center', gap: 4, padding: small ? '2px 8px' : '4px 10px', borderRadius: 99,
+  fontSize: small ? 12 : 13, background: c + '22', color: c, border: `1px solid ${c}55`, whiteSpace: 'nowrap', fontWeight: 600,
+})
+
 export default async function HR({ searchParams }: { searchParams: Promise<{ s?: string; m?: string; d?: string; w?: string; b?: string }> }) {
   const { viewer, level } = await requireTab('hr')
   const canEdit = level === 'edit'
@@ -83,6 +101,36 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
   const lateToday = dayRows.filter(r => r.lateMin || r.missed).length
   const curMonth = myDay.slice(0, 7)
   const monthHours = (staffId: number, m: string) => attendance.filter(a => a.staff_id === staffId && a.work_date.startsWith(m)).reduce((t, a) => t + hoursOf(a), 0)
+  // Colour-coded status per person for the day, then grouped by branch.
+  const statusOf = (r: (typeof dayRows)[number]): AttKey =>
+    r.holiday && !r.punch ? 'holiday'
+    : r.ex ? 'excused'
+    : r.missed ? 'missed'
+    : r.punch && !r.punch.clock_out && day === myDay ? 'working'
+    : r.punch ? (r.lateMin ? 'late' : r.earlyMin ? 'early' : 'ontime')
+    : 'upcoming'
+  const dayAll = dayRows.map(r => ({ ...r, status: statusOf(r) }))
+  const countOf = (list: { status: AttKey }[]) => list.reduce((c, r) => ({ ...c, [r.status]: (c[r.status] ?? 0) + 1 }), {} as Partial<Record<AttKey, number>>)
+  const dayCount = countOf(dayAll)
+  const dayByBranch = BRANCHES.map(b => {
+    const rows = dayAll.filter(r => (r.s.branch || 'HQ') === b.code).sort((x, y) => ATT_ORDER.indexOf(x.status) - ATT_ORDER.indexOf(y.status) || x.s.name.localeCompare(y.s.name))
+    return { code: b.code, name: b.name, rows, count: countOf(rows) }
+  }).filter(g => g.rows.length)
+  const monthRows = active.map(s => {
+    const mine = attendance.filter(a => a.staff_id === s.id && a.work_date.startsWith(curMonth))
+    return {
+      s,
+      days: new Set(mine.map(a => a.work_date)).size,
+      hours: monthHours(s.id, curMonth),
+      ph: mine.filter(a => holidayFor(data.holidays, s.branch, a.work_date)).reduce((t, a) => t + hoursOf(a), 0),
+      late: mine.filter(a => !excuse(requests, s.id, a.work_date) && lateness(a, shiftOf(s.id, a.work_date)).lateMin > 0).length,
+    }
+  })
+  const monthMax = Math.max(0, ...monthRows.map(r => r.hours))
+  const monthByBranch = BRANCHES.map(b => {
+    const rows = monthRows.filter(r => (r.s.branch || 'HQ') === b.code).sort((x, y) => y.hours - x.hours)
+    return { code: b.code, name: b.name, rows, hours: rows.reduce((t, r) => t + r.hours, 0), late: rows.reduce((t, r) => t + r.late, 0) }
+  }).filter(g => g.rows.length)
   const week = sp.w && /^\d{4}-\d{2}-\d{2}$/.test(sp.w) ? mondayOf(sp.w) : mondayOf(myDay)
   const weekDays = Array.from({ length: 7 }, (_, i) => { const d = addDays(week, i); return { date: d, label: new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) } })
   const rosterBranch = sp.b && myBranches.includes(sp.b) ? sp.b : (myBranches.find(b => active.some(s => s.branch === b)) ?? myBranches[0])
@@ -162,79 +210,89 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
 
       {section === 'attendance' ? (
         <>
-          <h2 style={{ margin: '18px 0 10px', fontSize: 17 }}>🟢 In now</h2>
-          {inNow.length ? (
-            <table className="tbl">
-              <thead><tr><th>Staff</th><th>Branch</th><th>Since</th><th>Checked by</th></tr></thead>
-              <tbody>
-                {inNow.map(a => {
-                  const s = byId.get(a.staff_id)
-                  return (
-                    <tr key={a.id}>
-                      <td data-label="Staff">{s?.name}</td>
-                      <td data-label="Branch">{branchName(s?.branch)}</td>
-                      <td data-label="Since">{myTimeOf(a.clock_in)}</td>
-                      <td data-label="Checked by">{a.in_check === 'gps' ? `📍 GPS ${a.in_distance_m ?? ''}m` : a.in_check === 'wifi' ? '📶 Clinic Wi-Fi' : a.in_photo && !data.sample ? <a href={`/hr/selfie/${a.id}`} target="_blank">📸 Selfie</a> : '📸 Selfie'}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          ) : <div className="empty">Nobody is clocked in right now.</div>}
-
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '22px 0 10px', flexWrap: 'wrap' }}>
-            <h2 style={{ margin: 0, fontSize: 17 }}>📋 {day === myDay ? 'Today' : day}</h2>
+          {/* Day view: one colour-coded table per branch */}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '18px 0 10px', flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: 17 }}>📋 {day === myDay ? 'Today' : new Date(day + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' })}</h2>
             <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={`/hr?s=attendance&d=${addDays(day, -1)}`}>← Previous day</Link>
             {day < myDay ? <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={`/hr?s=attendance&d=${addDays(day, 1)}`}>Next day →</Link> : null}
+            {day !== myDay ? <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href="/hr?s=attendance">Today</Link> : null}
           </div>
-          {dayRows.length ? (
-            <table className="tbl">
-              <thead><tr><th>Staff</th><th>Branch</th><th>Shift</th><th>In</th><th>Out</th><th>Hours</th><th>Flag</th></tr></thead>
-              <tbody>
-                {dayRows.map(r => (
-                  <tr key={r.s.id}>
-                    <td data-label="Staff">{r.s.name}</td>
-                    <td data-label="Branch">{branchName(r.s.branch)}</td>
-                    <td data-label="Shift">{r.shift ? `${r.shift.start_time}–${r.shift.end_time}` : <span style={{ color: 'var(--ink-soft)' }}>not rostered</span>}</td>
-                    <td data-label="In">{r.punch ? myTimeOf(r.punch.clock_in) : '—'}</td>
-                    <td data-label="Out">{r.punch?.clock_out ? myTimeOf(r.punch.clock_out) : '—'}</td>
-                    <td data-label="Hours">{r.punch?.clock_out ? hoursOf(r.punch).toFixed(1) : '—'}</td>
-                    <td data-label="Flag">
-                      {r.holiday ? <span className="pill done" style={{ marginRight: 4 }}>🎌 {r.holiday}</span> : null}
-                      {r.ex ? <span className="pill done" style={{ marginRight: 4 }}>excused: {reqLabel(r.ex.req_type)}</span> : null}
-                      {r.missed ? <span className="pill expired">no clock-in</span> : null}
-                      {r.lateMin ? <span className="pill overdue">late {r.lateMin}m</span> : null}
-                      {r.earlyMin ? <span className="pill pending" style={{ marginLeft: 4 }}>left {r.earlyMin}m early</span> : null}
-                      {r.punch && !r.ex && !r.lateMin && !r.earlyMin ? <span className="pill done">on time</span> : null}
-                      {r.punch?.in_check === 'manual' ? <span className="pill pending" style={{ marginLeft: 4 }}>corrected</span> : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : <div className="empty">Nobody rostered or clocked in on this day.</div>}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '0 0 12px' }}>
+            {ATT_ORDER.filter(k => dayCount[k]).map(k => (
+              <span key={k} style={chip(ATT[k].c)}>{ATT[k].emoji} {ATT[k].label} <b>{dayCount[k]}</b></span>
+            ))}
+            {dayRows.length === 0 ? <span className="cap">Nobody rostered or clocked in on this day.</span> : null}
+          </div>
+          {dayByBranch.map(g => (
+            <details key={g.code} open style={{ marginTop: 12, border: '1px solid var(--line, #e6e1d6)', borderRadius: 14, overflow: 'hidden', background: 'var(--card, #fff)' }}>
+              <summary style={{ cursor: 'pointer', padding: '10px 14px', fontSize: 16, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <b>🏥 {g.name}</b>
+                <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {ATT_ORDER.filter(k => g.count[k]).map(k => <span key={k} title={ATT[k].label} style={chip(ATT[k].c, true)}>{ATT[k].emoji} {g.count[k]}</span>)}
+                </span>
+                <span style={{ flex: '1 1 120px', display: 'flex', height: 8, borderRadius: 99, overflow: 'hidden', background: 'rgba(0,0,0,.06)', minWidth: 120 }}>
+                  {ATT_ORDER.filter(k => g.count[k]).map(k => <span key={k} style={{ width: `${(100 * (g.count[k] ?? 0)) / g.rows.length}%`, background: ATT[k].c }} />)}
+                </span>
+              </summary>
+              <table className="tbl" style={{ margin: 0 }}>
+                <thead><tr><th>Staff</th><th>Shift</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th></tr></thead>
+                <tbody>
+                  {g.rows.map(r => {
+                    const st = ATT[r.status]
+                    return (
+                      <tr key={r.s.id} style={{ background: st.c + '14', boxShadow: `inset 4px 0 0 ${st.c}` }}>
+                        <td data-label="Staff"><Link href={`/hr/staff/${r.s.id}`}>{r.s.name}</Link></td>
+                        <td data-label="Shift">{r.shift ? `${r.shift.start_time}–${r.shift.end_time}` : <span style={{ color: 'var(--ink-soft)' }}>not rostered</span>}</td>
+                        <td data-label="In">{r.punch ? <>{myTimeOf(r.punch.clock_in)} <span title="Checked by" style={{ fontSize: 12 }}>{r.punch.in_check === 'gps' ? '📍' : r.punch.in_check === 'wifi' ? '📶' : r.punch.in_check === 'worksy' ? '' : r.punch.in_photo && !data.sample ? <a href={`/hr/selfie/${r.punch.id}`} target="_blank">📸</a> : r.punch.in_check === 'manual' ? '✏️' : '📸'}</span></> : '—'}</td>
+                        <td data-label="Out">{r.punch?.clock_out ? myTimeOf(r.punch.clock_out) : '—'}</td>
+                        <td data-label="Hours">{r.punch?.clock_out ? hoursOf(r.punch).toFixed(1) : '—'}</td>
+                        <td data-label="Status">
+                          <span style={chip(st.c, true)}>{st.emoji} {r.status === 'late' ? `Late ${r.lateMin}m` : r.status === 'early' ? `Left ${r.earlyMin}m early` : r.status === 'holiday' ? r.holiday : r.status === 'excused' && r.ex ? `Excused · ${reqLabel(r.ex.req_type)}` : st.label}</span>
+                          {r.status === 'working' && r.lateMin ? <span style={{ ...chip(ATT.late.c, true), marginLeft: 4 }}>⏰ {r.lateMin}m late</span> : null}
+                          {r.status !== 'early' && r.earlyMin && r.status !== 'working' ? <span style={{ ...chip(ATT.early.c, true), marginLeft: 4 }}>🏃 {r.earlyMin}m early</span> : null}
+                          {r.holiday && r.status !== 'holiday' ? <span style={{ ...chip(ATT.holiday.c, true), marginLeft: 4 }}>🎌 {r.holiday}</span> : null}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </details>
+          ))}
 
-          <h2 style={{ margin: '22px 0 10px', fontSize: 17 }}>⏳ Hours · {monthLabel(curMonth)}</h2>
-          <table className="tbl">
-            <thead><tr><th>Staff</th><th>Branch</th><th>Days worked</th><th>Hours</th><th>On public holidays</th><th>Late</th></tr></thead>
-            <tbody>
-              {active.map(s => {
-                const mine = attendance.filter(a => a.staff_id === s.id && a.work_date.startsWith(curMonth))
-                const late = mine.filter(a => !excuse(requests, s.id, a.work_date) && lateness(a, shiftOf(s.id, a.work_date)).lateMin > 0).length
-                const ph = mine.filter(a => holidayFor(data.holidays, s.branch, a.work_date)).reduce((t, a) => t + hoursOf(a), 0)
-                return (
-                  <tr key={s.id}>
-                    <td data-label="Staff">{s.name}</td>
-                    <td data-label="Branch">{branchName(s.branch)}</td>
-                    <td data-label="Days worked">{new Set(mine.map(a => a.work_date)).size}</td>
-                    <td data-label="Hours"><b>{monthHours(s.id, curMonth).toFixed(1)}</b></td>
-                    <td data-label="On public holidays">{ph ? <span className="pill pending">{ph.toFixed(1)} h</span> : '—'}</td>
-                    <td data-label="Late">{late ? <span className="pill overdue">{late}×</span> : '0'}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          {/* Month view: hours per person, grouped by branch, with a bar */}
+          <h2 style={{ margin: '26px 0 10px', fontSize: 17 }}>⏳ Hours · {monthLabel(curMonth)}</h2>
+          {monthByBranch.map(g => (
+            <details key={g.code} open={monthByBranch.length === 1 || undefined} style={{ marginTop: 12, border: '1px solid var(--line, #e6e1d6)', borderRadius: 14, overflow: 'hidden', background: 'var(--card, #fff)' }}>
+              <summary style={{ cursor: 'pointer', padding: '10px 14px', fontSize: 16 }}>
+                <b>🏥 {g.name}</b>
+                <span style={{ color: 'var(--ink-soft)', fontSize: 14, marginLeft: 10 }}>
+                  {g.hours.toFixed(0)} h · {g.late ? <span style={chip(ATT.late.c, true)}>⏰ {g.late} late</span> : <span style={chip(ATT.ontime.c, true)}>✅ no lates</span>}
+                </span>
+              </summary>
+              <table className="tbl" style={{ margin: 0 }}>
+                <thead><tr><th>Staff</th><th>Days</th><th>Hours</th><th>Public holidays</th><th>Late</th></tr></thead>
+                <tbody>
+                  {g.rows.map(r => (
+                    <tr key={r.s.id} style={r.late >= 3 ? { background: ATT.late.c + '14', boxShadow: `inset 4px 0 0 ${ATT.late.c}` } : undefined}>
+                      <td data-label="Staff"><Link href={`/hr/staff/${r.s.id}`}>{r.s.name}</Link></td>
+                      <td data-label="Days">{r.days}</td>
+                      <td data-label="Hours">
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          <b style={{ minWidth: 42 }}>{r.hours.toFixed(1)}</b>
+                          <span style={{ width: 110, height: 8, borderRadius: 99, background: 'rgba(0,0,0,.06)', overflow: 'hidden', display: 'inline-block' }}>
+                            <span style={{ display: 'block', height: '100%', width: `${monthMax ? (100 * r.hours) / monthMax : 0}%`, background: ATT.ontime.c }} />
+                          </span>
+                        </span>
+                      </td>
+                      <td data-label="Public holidays">{r.ph ? <span style={chip(ATT.holiday.c, true)}>🎌 {r.ph.toFixed(1)} h</span> : '—'}</td>
+                      <td data-label="Late">{r.late ? <span style={chip(r.late >= 3 ? ATT.missed.c : ATT.late.c, true)}>⏰ {r.late}×</span> : <span style={chip(ATT.ontime.c, true)}>0</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          ))}
 
           {canEdit ? (
             <>
