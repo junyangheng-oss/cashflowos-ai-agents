@@ -28,12 +28,13 @@ export async function proxy(req: NextRequest) {
 //   • /api/telegram           — Telegram's webhook (has its own secret-header guard)
 //   • /api/cron-daily         — the daily cron (has its own fail-closed Bearer guard)
 //   • /api/sync               — Google Sheets sync (same fail-closed Bearer guard)
+//   • /api/hr-import          — TEMPORARY Worksy move upload (one-time token guard)
 //   • /manifest.webmanifest   — the REAL PWA manifest (app/manifest.ts serves HERE);
 //     /manifest.json          — belt-and-braces extra so install never silently breaks
 //   • /icons/*, /favicon.ico, /_next/* — static assets the install/render needs
 // A single missed exclusion here = a locked webhook, so keep this list exact.
 export const config = {
   matcher: [
-    '/((?!login|signup|forgot|reset|api/auth|api/telegram|api/cron-daily|api/sync|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico).*)',
+    '/((?!login|signup|forgot|reset|api/auth|api/telegram|api/cron-daily|api/sync|api/hr-import|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico).*)',
   ],
 }
