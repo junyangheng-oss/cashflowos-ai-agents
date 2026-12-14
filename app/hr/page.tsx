@@ -111,7 +111,6 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
     : 'upcoming'
   const dayAll = dayRows.map(r => ({ ...r, status: statusOf(r) }))
   const countOf = (list: { status: AttKey }[]) => list.reduce((c, r) => ({ ...c, [r.status]: (c[r.status] ?? 0) + 1 }), {} as Partial<Record<AttKey, number>>)
-  const dayCount = countOf(dayAll)
   const dayByBranch = BRANCHES.map(b => {
     const rows = dayAll.filter(r => (r.s.branch || 'HQ') === b.code).sort((x, y) => ATT_ORDER.indexOf(x.status) - ATT_ORDER.indexOf(y.status) || x.s.name.localeCompare(y.s.name))
     return { code: b.code, name: b.name, rows, count: countOf(rows) }
@@ -131,6 +130,14 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
     const rows = monthRows.filter(r => (r.s.branch || 'HQ') === b.code).sort((x, y) => y.hours - x.hours)
     return { code: b.code, name: b.name, rows, hours: rows.reduce((t, r) => t + r.hours, 0), late: rows.reduce((t, r) => t + r.late, 0) }
   }).filter(g => g.rows.length)
+  // Attendance shows one branch at a time, picked with buttons (like the HR tabs).
+  const attBranches = BRANCHES.filter(b => myBranches.includes(b.code) && active.some(s => (s.branch || 'HQ') === b.code))
+  const attBranch = sp.b && attBranches.some(b => b.code === sp.b) ? sp.b : (dayByBranch[0]?.code ?? attBranches[0]?.code ?? myBranches[0])
+  const attIssues = (code: string) => { const c = dayByBranch.find(g => g.code === code)?.count ?? {}; return (c.missed ?? 0) + (c.late ?? 0) + (c.early ?? 0) }
+  const attLink = (d: string, b = attBranch) => `/hr?s=attendance&d=${d}&b=${b}`
+  const dayShown = dayByBranch.filter(g => g.code === attBranch)
+  const monthShown = monthByBranch.filter(g => g.code === attBranch)
+  const shownCount = dayShown[0]?.count ?? {}
   const week = sp.w && /^\d{4}-\d{2}-\d{2}$/.test(sp.w) ? mondayOf(sp.w) : mondayOf(myDay)
   const weekDays = Array.from({ length: 7 }, (_, i) => { const d = addDays(week, i); return { date: d, label: new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) } })
   const rosterBranch = sp.b && myBranches.includes(sp.b) ? sp.b : (myBranches.find(b => active.some(s => s.branch === b)) ?? myBranches[0])
@@ -213,17 +220,28 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
           {/* Day view: one colour-coded table per branch */}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '18px 0 10px', flexWrap: 'wrap' }}>
             <h2 style={{ margin: 0, fontSize: 17 }}>📋 {day === myDay ? 'Today' : new Date(day + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' })}</h2>
-            <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={`/hr?s=attendance&d=${addDays(day, -1)}`}>← Previous day</Link>
-            {day < myDay ? <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={`/hr?s=attendance&d=${addDays(day, 1)}`}>Next day →</Link> : null}
-            {day !== myDay ? <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href="/hr?s=attendance">Today</Link> : null}
+            <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={attLink(addDays(day, -1))}>← Previous day</Link>
+            {day < myDay ? <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={attLink(addDays(day, 1))}>Next day →</Link> : null}
+            {day !== myDay ? <Link className="btn ghost mini-btn" style={{ textDecoration: 'none' }} href={attLink(myDay)}>Today</Link> : null}
           </div>
+          <nav style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '4px 0 12px' }}>
+            {attBranches.map(b => {
+              const n = attIssues(b.code)
+              return (
+                <Link key={b.code} href={attLink(day, b.code)} className={`btn ${attBranch === b.code ? '' : 'ghost'} mini-btn`} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  🏥 {b.name}
+                  {n ? <span title="late, no clock-in or left early" style={{ background: ATT.missed.c, color: '#fff', borderRadius: 99, fontSize: 11, padding: '1px 7px', fontWeight: 700 }}>{n}</span> : null}
+                </Link>
+              )
+            })}
+          </nav>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '0 0 12px' }}>
-            {ATT_ORDER.filter(k => dayCount[k]).map(k => (
-              <span key={k} style={chip(ATT[k].c)}>{ATT[k].emoji} {ATT[k].label} <b>{dayCount[k]}</b></span>
+            {ATT_ORDER.filter(k => shownCount[k]).map(k => (
+              <span key={k} style={chip(ATT[k].c)}>{ATT[k].emoji} {ATT[k].label} <b>{shownCount[k]}</b></span>
             ))}
-            {dayRows.length === 0 ? <span className="cap">Nobody rostered or clocked in on this day.</span> : null}
+            {dayShown.length === 0 ? <span className="cap">Nobody rostered or clocked in at {branchName(attBranch)} on this day.</span> : null}
           </div>
-          {dayByBranch.map(g => (
+          {dayShown.map(g => (
             <details key={g.code} open style={{ marginTop: 12, border: '1px solid var(--line, #e6e1d6)', borderRadius: 14, overflow: 'hidden', background: 'var(--card, #fff)' }}>
               <summary style={{ cursor: 'pointer', padding: '10px 14px', fontSize: 16, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 <b>🏥 {g.name}</b>
@@ -261,9 +279,9 @@ export default async function HR({ searchParams }: { searchParams: Promise<{ s?:
           ))}
 
           {/* Month view: hours per person, grouped by branch, with a bar */}
-          <h2 style={{ margin: '26px 0 10px', fontSize: 17 }}>⏳ Hours · {monthLabel(curMonth)}</h2>
-          {monthByBranch.map(g => (
-            <details key={g.code} open={monthByBranch.length === 1 || undefined} style={{ marginTop: 12, border: '1px solid var(--line, #e6e1d6)', borderRadius: 14, overflow: 'hidden', background: 'var(--card, #fff)' }}>
+          <h2 style={{ margin: '26px 0 10px', fontSize: 17 }}>⏳ Hours · {monthLabel(curMonth)} · {branchName(attBranch)}</h2>
+          {monthShown.map(g => (
+            <details key={g.code} open style={{ marginTop: 12, border: '1px solid var(--line, #e6e1d6)', borderRadius: 14, overflow: 'hidden', background: 'var(--card, #fff)' }}>
               <summary style={{ cursor: 'pointer', padding: '10px 14px', fontSize: 16 }}>
                 <b>🏥 {g.name}</b>
                 <span style={{ color: 'var(--ink-soft)', fontSize: 14, marginLeft: 10 }}>
