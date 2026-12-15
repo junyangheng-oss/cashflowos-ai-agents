@@ -15,14 +15,6 @@ export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[
     { href: '/cash-in', label: 'Collection' },
     { href: '/cash-out', label: 'Expenditure' },
   ] },
-  { label: 'Pipeline', tabs: [
-    { href: '/leads', label: 'Leads' },
-    { href: '/customers', label: 'Customers' },
-  ] },
-  { label: 'Work', tabs: [
-    { href: '/content', label: 'Content' },
-    { href: '/tasks', label: 'Tasks' },
-  ] },
   { label: 'People', tabs: [
     { href: '/clock', label: 'Clock in' },
     { href: '/hr', label: 'HR' },
