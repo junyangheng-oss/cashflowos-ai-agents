@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { getRecords, type Rec } from '@/lib/records'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import { requireTab, scopeRows } from '@/lib/auth'
-import { BRANCHES, branchName, levelOf } from '@/lib/access'
+import { BRANCHES, branchName, effectiveLevel } from '@/lib/access'
 import { excuse, getHr, lateness, myToday, payrollTotal } from '@/lib/hr'
 import { holidayFor } from '@/lib/holidays'
 import { alerts, getInv, invTablesReady } from '@/lib/inventory'
@@ -59,7 +59,7 @@ function Band({ title, href, kpis, children }: { title: string; href?: string; k
 
 export default async function Dashboard() {
   const { viewer } = await requireTab('dashboard')
-  const sees = (k: Parameters<typeof levelOf>[1]) => levelOf(viewer.perms, k) !== 'hidden'
+  const sees = (k: Parameters<typeof effectiveLevel>[1]) => effectiveLevel(viewer, k) !== 'hidden'
   const seesIn = sees('cash_in'), seesOut = sees('cash_out'), seesHr = sees('hr'), seesInv = sees('inventory'), seesAppr = sees('approvals')
   const myBranches = viewer.allBranches ? BRANCHES.map(b => b.code) : [viewer.branch]
 
