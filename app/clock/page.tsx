@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 import { getViewer } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import { branchName } from '@/lib/access'
-import { addDays, hoursOf, hrTablesReady, lateness, myTimeOf, myToday, reqLabel, reqWhen, type Attendance, type HrRequest, type Roster } from '@/lib/hr'
+import { addDays, staffForAccount, hoursOf, hrTablesReady, lateness, myTimeOf, myToday, reqLabel, reqWhen, type Attendance, type HrRequest, type Roster } from '@/lib/hr'
 import { GAZETTED, holidayFor, type Holiday } from '@/lib/holidays'
 import { RequestForm } from '../hr/Forms'
 import ClockButton from './ClockButton'
@@ -26,8 +26,7 @@ export default async function Clock({ searchParams }: { searchParams: Promise<{ 
   let mySlips: { month: string; net: number }[] = []
   let holidays: Holiday[] = GAZETTED
   if (live) {
-    const { data } = await supabase.from('hr_staff').select('id, name, branch').eq('account_id', viewer.id).maybeSingle()
-    staff = data
+    staff = await staffForAccount<{ id: number; name: string; branch: string }>(viewer, 'id, name, branch')
     if (staff) {
       const [r, a, q, ho] = await Promise.all([
         supabase.from('hr_roster').select('*').eq('staff_id', staff.id).gte('work_date', addDays(today, -7)).lte('work_date', today),

@@ -4,7 +4,7 @@ import { headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { getViewer } from '@/lib/auth'
-import { distanceM, hrTablesReady, myToday, type Site } from '@/lib/hr'
+import { distanceM, staffForAccount, hrTablesReady, myToday, type Site } from '@/lib/hr'
 import { attachPunch, validRequest } from '@/lib/hr-requests'
 
 // Staff clock themselves in/out from their own phone. Each punch must pass ONE check:
@@ -28,7 +28,7 @@ async function me() {
   const viewer = await getViewer()
   if (!viewer) return { err: 'Your session has ended. Please log in again.' } as const
   if (!(await hrTablesReady())) return { err: NOT_LIVE } as const
-  const { data: s } = await supabase.from('hr_staff').select('id, name, branch, status').eq('account_id', viewer.id).maybeSingle()
+  const s = await staffForAccount(viewer)
   if (!s) return { err: "Your login isn't linked to an HR record yet. Ask your manager to link it on your HR page." } as const
   if (s.status === 'resigned') return { err: 'Your HR record is marked resigned.' } as const
   return { viewer, staff: s } as const

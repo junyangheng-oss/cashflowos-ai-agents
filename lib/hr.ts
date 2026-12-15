@@ -321,3 +321,19 @@ function sampleData(): HrData {
   ]
   return { sample: true, staff, leave, payroll, docs, sites, roster, attendance, requests, holidays: GAZETTED }
 }
+
+/** The HR record for a login. If none is linked yet, link it automatically when exactly one
+ *  unlinked, active HR record has the same email (or, failing that, the same full name). */
+export async function staffForAccount<T = { id: number; name: string; branch: string; status: string }>(viewer: { id: string; name: string; email: string }, cols = 'id, name, branch, status'): Promise<T | null> {
+  const { data } = await supabase.from('hr_staff').select(cols).eq('account_id', viewer.id).maybeSingle()
+  if (data) return data as T
+  const norm = (x: string | null | undefined) => String(x ?? '').toUpperCase().replace(/[^A-Z0-9@.]/g, ' ').replace(/\s+/g, ' ').trim()
+  const { data: free } = await supabase.from('hr_staff').select('id, name, email').is('account_id', null).neq('status', 'resigned')
+  const list = free ?? []
+  let hit = list.filter(s => viewer.email && norm(s.email) === norm(viewer.email))
+  if (hit.length !== 1) hit = list.filter(s => norm(s.name) === norm(viewer.name))
+  if (hit.length !== 1) return null
+  await supabase.from('hr_staff').update({ account_id: viewer.id }).eq('id', hit[0].id).is('account_id', null)
+  const { data: linked } = await supabase.from('hr_staff').select(cols).eq('id', hit[0].id).maybeSingle()
+  return (linked as T) ?? null
+}
